@@ -9,19 +9,24 @@ import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.Cursor;
+import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.g2d.PolygonRegion;
 import com.badlogic.gdx.graphics.g2d.PolygonSpriteBatch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
+import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Polygon;
 import com.badlogic.gdx.math.EarClippingTriangulator;
 import com.badlogic.gdx.math.Rectangle;
+import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.viewport.FitViewport;
 import com.badlogic.gdx.utils.viewport.Viewport;
+import com.badlogic.gdx.utils.Align;
 import java.util.ArrayList;
 import java.util.List;
 import alkosmen.gdx.ui.ObjectiveHud;
@@ -34,42 +39,95 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private static final float GNOME_X = 1160f;
     private static final float GNOME_IMAGE_Y = 420f;
     private static final float GNOME_VOICE_RADIUS = 95f;
-    private static final float SIGN_SCALE = .82f;
+    private static final float GNOME_REVEAL_RADIUS = 260f;
+    private static final float STASH_RADIUS = 65f;
+    private static final float MESSAGE_CLOSE_DISTANCE = 45f;
+    private static final float LAMP_HEIGHT = 390f;
+    // Пиксели спрайта zuevka_lamp.png, отсчёт от левого верхнего угла.
+    private static final float LAMP_BASE_X = 592f, LAMP_BASE_Y = 1517f;
+    private static final float LAMP_BULB_X = 154f, LAMP_BULB_Y = 253f;
+    private record RoadLamp(float x, float imageY, boolean facesRight, float roadOffsetY) {
+        float bulbOffsetX(float scale) {
+            return (facesRight ? 1f : -1f) * (LAMP_BASE_X - LAMP_BULB_X) * scale;
+        }
+    }
+    private static final List<RoadLamp> ROAD_LAMPS = List.of(
+        new RoadLamp(564f, 886f, true, -120f),
+        new RoadLamp(1362f, 841f, false, 52f));
     private OrthographicCamera camera;
     private Viewport viewport;
     private SpriteBatch batch;
     private PolygonSpriteBatch foregroundBatch;
-    private final List<PolygonRegion> foreground = new ArrayList<>();
+    private final List<List<PolygonRegion>> foreground = new ArrayList<>();
     private ShapeRenderer shapes;
     private BitmapFont debugFont;
     private BitmapFont hudFont;
     private Sound bottleSound;
     private Sound gnomeVoice;
     private boolean nearGnome;
+    private boolean gnomeRevealed;
+    private boolean gnomeSelected;
+    private boolean talkWhenNear;
+    private boolean messageAtGnome;
+    private final GlyphLayout messageLayout = new GlyphLayout();
+    private final GlyphLayout speakerLayout = new GlyphLayout();
+    private final GlyphLayout objectiveLayout = new GlyphLayout();
+    private GnomeQuest.Stage displayedStage;
+    private final GnomeQuest gnomeQuest = new GnomeQuest();
+    private float questMessageTime;
+    private float messageX;
+    private float messageY;
+    private TextureRegion stashBottle;
+    private final Rectangle stashHitbox = new Rectangle();
     private Texture background;
+    private Texture roadsideLitter;
+    private final List<Texture> sceneryTextures = new ArrayList<>();
+    private final List<Pixmap> sceneryPixels = new ArrayList<>();
     private Texture cleanedReference;
     private Texture bucketRemovalReference;
     private Texture emptyYardReference;
     private Texture signBackground;
+    private Texture gnomePortrait;
+    private Texture gnomeSprite;
+    private Texture streetLamp;
+    private Texture lampGlow;
+    private Texture asphaltLight;
     private Texture bottleAtlas;
     private ShaderProgram cleanupShader;
     private final List<TextureRegion> spriteRegions = new ArrayList<>();
     private AlkosmenPlayer hero;
     private SoundEffectPlayer stepSound;
     private float stepTimer;
+    private float cameraOffsetX;
+    private float cameraOffsetY;
     private ZuevkaSectorMap map;
     private boolean showDebug;
+    private Cursor gameCursor;
+    private Cursor interactCursor;
+    private boolean hoveringStash;
+    private boolean collectWhenNear;
+    private List<Vector2> route = List.of();
+    private int routeIndex;
 
     @Override public void create() {
         map = new ZuevkaSectorMap(Gdx.files.internal(ZuevkaSectorMap.BASE + "objects.json"));
         if (map.yardClearRegions().size() != 7) {
             throw new IllegalStateException("Expected seven yard cleanup regions");
         }
-        background = new Texture(Gdx.files.internal(ZuevkaSectorMap.BASE + "background.png"));
+        background = new Texture(Gdx.files.internal(ZuevkaSectorMap.BASE + "autumn_roadside.png"));
         if (background.getWidth() != map.width || background.getHeight() != map.height) {
             throw new IllegalStateException("Sector geometry does not match background dimensions");
         }
         background.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+        roadsideLitter = new Texture(Gdx.files.internal(ZuevkaSectorMap.BASE + "roadside_litter.png"));
+        roadsideLitter.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+        for (var prop : map.scenery()) {
+            Pixmap pixels = new Pixmap(Gdx.files.internal(ZuevkaSectorMap.BASE + prop.image()));
+            sceneryPixels.add(pixels);
+            Texture texture = new Texture(pixels);
+            texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+            sceneryTextures.add(texture);
+        }
         cleanedReference = new Texture(Gdx.files.internal(ZuevkaSectorMap.BASE + "yard_cleaned_reference.png"));
         cleanedReference.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
         bucketRemovalReference = new Texture(Gdx.files.internal(ZuevkaSectorMap.BASE + "yard_no_bucket_reference.png"));
@@ -78,8 +136,17 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         emptyYardReference.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
         signBackground = new Texture(Gdx.files.internal(ZuevkaSectorMap.BASE + "sign_background_reference.png"));
         signBackground.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+        gnomePortrait = new Texture(Gdx.files.internal("alkosmen/ui/portraits/gnome.png"));
+        gnomePortrait.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+        gnomeSprite = new Texture(Gdx.files.internal("alkosmen/ui/npc/gnome.png"));
+        gnomeSprite.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+        streetLamp = new Texture(Gdx.files.internal("alkosmen/ui/objects/zuevka_lamp.png"));
+        streetLamp.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+        lampGlow = createLampGlow(false);
+        asphaltLight = createLampGlow(true);
         bottleAtlas = new Texture(Gdx.files.internal("alkosmen/images/objects/bottle/bottle_tich_table.png"));
         bottleAtlas.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+        stashBottle = new TextureRegion(bottleAtlas, 244, 80, 536, 1310);
         for (ZuevkaSectorMap.SceneBottle sprite : map.sprites()) {
             spriteRegions.add(new TextureRegion(bottleAtlas, sprite.sourceX(), sprite.sourceY(),
                 sprite.sourceWidth(), sprite.sourceHeight()));
@@ -90,17 +157,44 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         TextureRegion source = new TextureRegion(background);
         EarClippingTriangulator triangulator = new EarClippingTriangulator();
         for (ZuevkaSectorMap.Occluder occluder : map.occluders()) {
-            float[] vertices = occluder.vertices();
-            short[] triangles = triangulator.computeTriangles(vertices).toArray();
-            foreground.add(new PolygonRegion(source, vertices, triangles));
+            List<PolygonRegion> parts = new ArrayList<>();
+            for (float[] vertices : occluder.pieces()) {
+                short[] triangles = triangulator.computeTriangles(vertices).toArray();
+                parts.add(new PolygonRegion(source, vertices, triangles));
+            }
+            foreground.add(parts);
         }
         shapes = new ShapeRenderer();
         debugFont = new BitmapFont();
         hudFont = ObjectiveHud.createRussianFont();
+        for (TextureRegion page : hudFont.getRegions()) {
+            page.getTexture().setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+        }
         bottleSound = Gdx.audio.newSound(Gdx.files.internal("alkosmen/sounds/scratch_bottle.wav"));
         gnomeVoice = Gdx.audio.newSound(Gdx.files.internal("alkosmen/sounds/zuevka/gnome_phrase.ogg"));
         camera = new OrthographicCamera();
         viewport = new FitViewport(VIEW_WIDTH, VIEW_HEIGHT, camera);
+        try {
+            Pixmap cursorImage = new Pixmap(Gdx.files.internal("alkosmen/ui/cursors/cursor_normal.png"));
+            try {
+                gameCursor = Gdx.graphics.newCursor(cursorImage, 3, 3);
+                Gdx.graphics.setCursor(gameCursor);
+            } finally {
+                cursorImage.dispose();
+            }
+        } catch (RuntimeException e) {
+            Gdx.app.error("Zuevka", "Не удалось установить игровой курсор", e);
+        }
+        try {
+            Pixmap cursorImage = new Pixmap(Gdx.files.internal("alkosmen/ui/cursors/cursor_interact.png"));
+            try {
+                interactCursor = Gdx.graphics.newCursor(cursorImage, 3, 3);
+            } finally {
+                cursorImage.dispose();
+            }
+        } catch (RuntimeException e) {
+            Gdx.app.error("Zuevka", "Не удалось установить курсор взаимодействия", e);
+        }
         hero = new AlkosmenPlayer(map.spawnX, map.spawnY);
         hero.setVisibleHeight(120f);
         try {
@@ -115,14 +209,94 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     @Override public void render() {
         float delta = Math.min(Gdx.graphics.getDeltaTime(), .05f);
         if (Gdx.input.isKeyJustPressed(Input.Keys.F3)) showDebug = !showDebug;
+        Vector2 mouse = viewport.unproject(new Vector2(Gdx.input.getX(), Gdx.input.getY()));
+        GnomeQuest.Bottle targetBottle = gnomeQuest.target();
+        float stashX = targetBottle == null ? 0f : targetBottle.x;
+        float stashY = targetBottle == null ? 0f : map.height - targetBottle.imageY;
+        if (targetBottle == GnomeQuest.Bottle.BINS) {
+            stashHitbox.set(stashX - 4f, stashY - 9f, 30f, 18f);
+        } else {
+            stashHitbox.set(stashX - 15f, stashY, 30f, 50f);
+        }
+        boolean overStash = targetBottle != null && stashHitbox.contains(mouse);
+        if (overStash != hoveringStash) {
+            hoveringStash = overStash;
+            if (overStash && interactCursor != null) Gdx.graphics.setCursor(interactCursor);
+            else if (gameCursor != null) Gdx.graphics.setCursor(gameCursor);
+        }
+        float panSpeed = 450f * delta;
+        if (Gdx.input.isKeyPressed(Input.Keys.A)) cameraOffsetX -= panSpeed;
+        if (Gdx.input.isKeyPressed(Input.Keys.D)) cameraOffsetX += panSpeed;
+        if (Gdx.input.isKeyPressed(Input.Keys.W)) cameraOffsetY += panSpeed;
+        if (Gdx.input.isKeyPressed(Input.Keys.S)) cameraOffsetY -= panSpeed;
+        boolean keyboard = Gdx.input.isKeyPressed(Input.Keys.UP) || Gdx.input.isKeyPressed(Input.Keys.DOWN)
+            || Gdx.input.isKeyPressed(Input.Keys.LEFT) || Gdx.input.isKeyPressed(Input.Keys.RIGHT);
+        if (keyboard) {
+            route = List.of();
+            talkWhenNear = false;
+            collectWhenNear = false;
+        } else if (Gdx.input.isButtonJustPressed(Input.Buttons.LEFT)) {
+            Vector2 clicked = mouse;
+            if (clicked.x >= 0f && clicked.x <= map.width && clicked.y >= 0f && clicked.y <= map.height) {
+                gnomeSelected = !overStash && clicked.x >= GNOME_X - 35f && clicked.x <= GNOME_X + 35f
+                    && clicked.y >= map.height - 460f && clicked.y <= map.height - 350f;
+                talkWhenNear = gnomeSelected;
+                collectWhenNear = overStash;
+                float targetX = gnomeSelected ? 1140f : overStash ? stashX : clicked.x;
+                float targetY = gnomeSelected ? map.height - 440f : overStash ? stashY : clicked.y;
+                if (overStash && targetBottle == GnomeQuest.Bottle.BINS) {
+                    targetX -= 24f;
+                    targetY -= 12f;
+                }
+                if (!gnomeSelected && !overStash) {
+                    var bin = sceneryAt(clicked);
+                    if (bin != null) {
+                        targetX = bin.x();
+                        targetY = bin.y() - AlkosmenPlayer.BODY_HEIGHT / 2f - 10f;
+                    }
+                }
+                boolean canInteractHere = (gnomeSelected && nearGnome) || (overStash &&
+                    Vector2.dst2(hero.x(), hero.y(), stashX, stashY) <= STASH_RADIUS * STASH_RADIUS);
+                route = canInteractHere ? List.of() : ZuevkaPathfinder.find(map, hero.x(), hero.y(), targetX, targetY);
+                routeIndex = 0;
+            }
+        }
         float previousX = hero.x(), previousY = hero.y();
-        hero.update(delta, map::blocks);
+        if (!keyboard && routeIndex < route.size()) {
+            Vector2 target = route.get(routeIndex);
+            hero.moveToward(delta, map::blocks, target.x, target.y);
+            if (Vector2.dst2(hero.x(), hero.y(), target.x, target.y) < .01f) routeIndex++;
+            else if (hero.x() == previousX && hero.y() == previousY && delta > 0f) route = List.of();
+        } else {
+            hero.updateArrows(delta, map::blocks);
+        }
+        questMessageTime = Math.max(0f, questMessageTime - delta);
+        if (questMessageTime > 0f && Vector2.dst2(hero.x(), hero.y(), messageX, messageY)
+                > MESSAGE_CLOSE_DISTANCE * MESSAGE_CLOSE_DISTANCE) {
+            questMessageTime = 0f;
+        }
         float gnomeDx = hero.x() - GNOME_X;
         float gnomeDy = hero.y() - (map.height - GNOME_IMAGE_Y);
+        if (gnomeDx * gnomeDx + gnomeDy * gnomeDy <= GNOME_REVEAL_RADIUS * GNOME_REVEAL_RADIUS) {
+            gnomeRevealed = true;
+        }
         boolean isNearGnome = gnomeDx * gnomeDx + gnomeDy * gnomeDy
             <= GNOME_VOICE_RADIUS * GNOME_VOICE_RADIUS;
+        if (talkWhenNear && isNearGnome) {
+            talkToGnome();
+            talkWhenNear = false;
+            route = List.of();
+        } else if (talkWhenNear && routeIndex >= route.size()) {
+            talkWhenNear = false;
+        }
         if (isNearGnome && !nearGnome) gnomeVoice.play();
         nearGnome = isNearGnome;
+        boolean nearStash = targetBottle != null && Vector2.dst2(hero.x(), hero.y(), stashX, stashY) <= STASH_RADIUS * STASH_RADIUS;
+        if (collectWhenNear && nearStash) {
+            collectStash(targetBottle);
+        } else if (collectWhenNear && routeIndex >= route.size()) {
+            collectWhenNear = false;
+        }
         if (stepSound != null) {
             if (hero.x() != previousX || hero.y() != previousY) {
                 stepTimer -= delta;
@@ -130,20 +304,27 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
                     stepSound.play();
                     stepTimer = STEP_INTERVAL;
                 }
-            } else {
+            } else if (stepTimer > 0f) {
                 stepSound.stop();
                 stepTimer = 0f;
             }
         }
         if (Gdx.input.isKeyJustPressed(Input.Keys.E)) {
-            ZuevkaSectorMap.SceneBottle bottle = map.collectNearestBottle(hero.x(), hero.y());
-            if (bottle != null) {
-                bottleSound.play();
+            if (isNearGnome) {
+                gnomeSelected = true;
+                talkToGnome();
+            } else if (nearStash) {
+                collectStash(targetBottle);
             } else {
-                for (ZuevkaSectorMap.Interaction object : map.interactions()) {
-                    if (object.inRange(hero.x(), hero.y())) {
-                        Gdx.app.log("Zuevka", "Точка " + object.id() + " (" + object.type() + "): пока заглушка");
-                        break;
+                ZuevkaSectorMap.SceneBottle bottle = map.collectNearestBottle(hero.x(), hero.y());
+                if (bottle != null) {
+                    bottleSound.play();
+                } else {
+                    for (ZuevkaSectorMap.Interaction object : map.interactions()) {
+                        if (object.inRange(hero.x(), hero.y())) {
+                            Gdx.app.log("Zuevka", "Точка " + object.id() + " (" + object.type() + "): пока заглушка");
+                            break;
+                        }
                     }
                 }
             }
@@ -154,35 +335,16 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         viewport.apply();
         camera.update();
         batch.setProjectionMatrix(camera.combined);
-        batch.setShader(cleanupShader);
-        cleanedReference.bind(1);
-        bucketRemovalReference.bind(2);
-        emptyYardReference.bind(3);
-        signBackground.bind(4);
-        background.bind(0);
         batch.begin();
-        cleanupShader.setUniformi("u_cleaned", 1);
-        cleanupShader.setUniformi("u_noBucket", 2);
-        cleanupShader.setUniformi("u_emptyYard", 3);
-        cleanupShader.setUniformi("u_signBackground", 4);
-        cleanupShader.setUniformf("u_imageSize", map.width, map.height);
-        setCleanupBounds("u_flowerBounds", map.cleanedRegions().get(0));
-        setCleanupBounds("u_tableBounds", map.cleanedRegions().get(1));
-        setCleanupBounds("u_bucketBounds", map.cleanedRegions().get(2));
-        for (int i = 0; i < map.yardClearRegions().size(); i++) {
-            setCleanupBounds("u_yard" + i, map.yardClearRegions().get(i));
-        }
         batch.draw(background, 0, 0, map.width, map.height);
-        batch.end();
-        batch.setShader(null);
-        foregroundBatch.setProjectionMatrix(camera.combined);
-        foregroundBatch.begin();
-        for (int i = 0; i < map.occluders().size(); i++) {
-            ZuevkaSectorMap.Occluder object = map.occluders().get(i);
-            if (isSign(object) && !object.inFrontOf(hero.y())) drawSignPart(i, object);
+        batch.draw(roadsideLitter, 1038f, map.height - 796f, 344f, 88f);
+        if (gnomeQuest.target() == GnomeQuest.Bottle.BINS) {
+            var bottle = GnomeQuest.Bottle.BINS;
+            batch.draw(stashBottle, bottle.x - 7f, map.height - bottle.imageY - 38f,
+                7f, 38f, 14f, 38f, 1f, 1f, 78f);
         }
-        foregroundBatch.end();
-        batch.begin();
+        drawRoadLighting();
+        drawSceneObjects(false);
         for (int i = 0; i < map.sprites().size(); i++) {
             if (!map.sprites().get(i).inFrontOf(hero.y())) drawSprite(i);
         }
@@ -192,32 +354,200 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         foregroundBatch.begin();
         for (int i = 0; i < map.occluders().size(); i++) {
             ZuevkaSectorMap.Occluder object = map.occluders().get(i);
-            if (object.inFrontOf(hero.y())) {
-                if (isSign(object)) drawSignPart(i, object);
-                else foregroundBatch.draw(foreground.get(i), 0, 0);
+            if (!object.id().equals("lamp_west") && object.inFrontOf(hero.x(), hero.y())) {
+                for (PolygonRegion part : foreground.get(i)) foregroundBatch.draw(part, 0, 0);
             }
         }
         foregroundBatch.end();
         batch.begin();
+        drawSceneObjects(true);
         for (int i = 0; i < map.sprites().size(); i++) {
             if (map.sprites().get(i).inFrontOf(hero.y())) drawSprite(i);
         }
         batch.end();
+        if (hoveringStash && targetBottle != null && targetBottle == gnomeQuest.target()) {
+            shapes.setProjectionMatrix(camera.combined);
+            shapes.begin(ShapeRenderer.ShapeType.Line);
+            shapes.setColor(Color.YELLOW);
+            shapes.rect(stashHitbox.x, stashHitbox.y, stashHitbox.width, stashHitbox.height);
+            shapes.end();
+        }
+        drawGnomeSelection();
+        drawGnomeMarker();
         if (showDebug) drawDebug();
-        drawBottleCount();
+        drawQuestHud();
+        drawQuestMessage();
     }
 
     private void setCleanupBounds(String name, Rectangle box) {
         cleanupShader.setUniformf(name, box.x, box.y, box.x + box.width, box.y + box.height);
     }
 
-    private boolean isSign(ZuevkaSectorMap.Occluder object) {
-        return object.id().equals("street_sign_board") || object.id().equals("street_sign_post");
+    private ZuevkaSectorMap.Scenery sceneryAt(Vector2 point) {
+        for (int i = sceneryPixels.size() - 1; i >= 0; i--) {
+            var prop = map.scenery().get(i);
+            float u = (point.x - prop.x()) / prop.width() + .5f;
+            float v = 1f - (point.y - prop.y()) / prop.height();
+            if (u < 0f || u >= 1f || v < 0f || v >= 1f) continue;
+            Pixmap pixels = sceneryPixels.get(i);
+            if ((pixels.getPixel((int)(u * pixels.getWidth()), (int)(v * pixels.getHeight())) & 255) >= 128) return prop;
+        }
+        return null;
     }
 
-    private void drawSignPart(int index, ZuevkaSectorMap.Occluder object) {
-        foregroundBatch.draw(foreground.get(index), object.x() * (1f - SIGN_SCALE),
-            object.y() * (1f - SIGN_SCALE), 0f, 0f, map.width, map.height, SIGN_SCALE, SIGN_SCALE, 0f);
+    private void drawSceneObjects(boolean foreground) {
+        float gnomeFoot = map.height - 450f;
+        if ((hero.y() > gnomeFoot) == foreground) {
+            batch.draw(gnomeSprite, GNOME_X - 45f, gnomeFoot - 10f, 90f, 110f);
+        }
+        for (int i = 0; i < sceneryTextures.size(); i++) {
+            var prop = map.scenery().get(i);
+            if (prop.inFrontOf(hero.x(), hero.y()) == foreground) {
+                batch.draw(sceneryTextures.get(i), prop.x() - prop.width() / 2f, prop.y(), prop.width(), prop.height());
+            }
+        }
+        for (RoadLamp lamp : ROAD_LAMPS) drawLamp(lamp, foreground);
+        GnomeQuest.Bottle bottle = gnomeQuest.target();
+        if (bottle == GnomeQuest.Bottle.PORCH && (hero.y() > map.height - bottle.imageY) == foreground) {
+            batch.draw(stashBottle, bottle.x - 10f, map.height - bottle.imageY, 20f, 47f);
+        }
+    }
+
+    private void drawRoadLighting() {
+        float scale = LAMP_HEIGHT / streetLamp.getHeight();
+        batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE);
+        for (RoadLamp lamp : ROAD_LAMPS) {
+            float centerX = lamp.x() + lamp.bulbOffsetX(scale);
+            float centerY = map.height - lamp.imageY() - lamp.roadOffsetY();
+            batch.draw(asphaltLight, centerX - 100f, centerY - 38f, 200f, 76f);
+        }
+        batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+    }
+
+    private void drawLamp(RoadLamp lamp, boolean foreground) {
+        float y = map.height - lamp.imageY();
+        if ((hero.y() > y) != foreground) return;
+        float scale = LAMP_HEIGHT / streetLamp.getHeight();
+        float anchor = lamp.facesRight() ? streetLamp.getWidth() - LAMP_BASE_X : LAMP_BASE_X;
+        float left = lamp.x() - anchor * scale;
+        float top = y + LAMP_BASE_Y * scale;
+        batch.draw(streetLamp, left, top - LAMP_HEIGHT, streetLamp.getWidth() * scale, LAMP_HEIGHT,
+            0, 0, streetLamp.getWidth(), streetLamp.getHeight(), lamp.facesRight(), false);
+
+        float bulbX = lamp.x() + lamp.bulbOffsetX(scale);
+        float bulbY = top - LAMP_BULB_Y * scale;
+        float glowWidth = 340f * scale;
+        float glowHeight = 250f * scale;
+        batch.draw(lampGlow, bulbX - glowWidth / 2f, bulbY - glowHeight / 2f, glowWidth, glowHeight);
+    }
+
+    private static Texture createLampGlow(boolean ground) {
+        int size = 96;
+        Pixmap pixels = new Pixmap(size, size, Pixmap.Format.RGBA8888);
+        try {
+            pixels.setBlending(Pixmap.Blending.None);
+            for (int y = 0; y < size; y++) {
+                for (int x = 0; x < size; x++) {
+                    float dx = (2f * x + 1f) / size - 1f;
+                    float dy = (2f * y + 1f) / size - 1f;
+                    float falloff = Math.max(0f, 1f - (float) Math.sqrt(dx * dx + dy * dy));
+                    float halo = falloff * falloff;
+                    if (ground) {
+                        float intensity = falloff * falloff * (3f - 2f * falloff);
+                        pixels.drawPixel(x, y, Color.rgba8888(1f, .72f, .32f, .42f * intensity));
+                        continue;
+                    }
+                    float core = (float) Math.pow(falloff, 12);
+                    pixels.drawPixel(x, y, Color.rgba8888(1f, .68f + .3f * core,
+                        .24f + .65f * core, .48f * halo + .52f * core));
+                }
+            }
+            Texture glow = new Texture(pixels);
+            glow.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+            return glow;
+        } finally {
+            pixels.dispose();
+        }
+    }
+
+    private void collectStash(GnomeQuest.Bottle bottle) {
+        if (!gnomeQuest.collect(bottle)) return;
+        bottleSound.play();
+        showMessage(bottle == GnomeQuest.Bottle.PORCH
+            ? "Алкосмен: Одна есть. Теперь к бакам."
+            : "Алкосмен: Вот и последняя. Пора к гному.", 5f, false);
+        collectWhenNear = false;
+        route = List.of();
+    }
+
+    private void talkToGnome() {
+        showMessage(gnomeQuest.talk(), 8f, true);
+    }
+
+    private void showMessage(String text, float duration, boolean atGnome) {
+        int separator = text.indexOf(':');
+        String speaker = separator < 0 ? "" : text.substring(0, separator);
+        String dialogue = separator < 0 ? text : text.substring(separator + 1).trim();
+        speakerLayout.setText(hudFont, speaker, Color.WHITE, 0, Align.left, false);
+        messageLayout.setText(hudFont, dialogue, new Color(.35f, .20f, .06f, 1f),
+            viewport.getWorldWidth() - 220f, Align.left, true);
+        questMessageTime = duration;
+        messageX = hero.x();
+        messageY = hero.y();
+        messageAtGnome = atGnome;
+    }
+
+    private void drawGnomeSelection() {
+        if (!gnomeSelected) return;
+        shapes.setProjectionMatrix(camera.combined);
+        Gdx.gl.glEnable(GL20.GL_BLEND);
+        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+        shapes.begin(ShapeRenderer.ShapeType.Line);
+        shapes.setColor(1f, .85f, .2f, .95f);
+        shapes.ellipse(GNOME_X - 31f, map.height - 455f, 62f, 18f, 32);
+        shapes.end();
+        Gdx.gl.glDisable(GL20.GL_BLEND);
+    }
+
+    private void drawQuestMessage() {
+        if (questMessageTime <= 0f) return;
+        float width = viewport.getWorldWidth() - 120f;
+        float height = Math.max(110f, messageLayout.height + 50f);
+        float left = camera.position.x - viewport.getWorldWidth() / 2f;
+        float bottom = camera.position.y - viewport.getWorldHeight() / 2f;
+        float x = left + 60f;
+        float y = bottom + 25f;
+        shapes.setProjectionMatrix(camera.combined);
+        Gdx.gl.glEnable(GL20.GL_BLEND);
+        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+        shapes.begin(ShapeRenderer.ShapeType.Filled);
+        shapes.setColor(.20f, .12f, .06f, .85f);
+        shapes.rect(x + 12f, y - 5f, width - 24f, height + 8f);
+        shapes.setColor(1f, .94f, .75f, .98f);
+        shapes.rect(x + 24f, y, width - 48f, height);
+        shapes.triangle(x + 24f, y, x + 24f, y + height, x, y + height / 2f);
+        shapes.triangle(x + width - 24f, y, x + width - 24f, y + height, x + width, y + height / 2f);
+        shapes.setColor(.27f, .14f, .10f, 1f);
+        shapes.rect(x + width / 2f - 145f, y + height - 12f, 290f, 38f);
+        shapes.setColor(.78f, .55f, .22f, 1f);
+        shapes.rect(x + width / 2f - 150f, y + height - 12f, 6f, 38f);
+        shapes.rect(x + width / 2f + 144f, y + height - 12f, 6f, 38f);
+        shapes.end();
+        Gdx.gl.glDisable(GL20.GL_BLEND);
+        batch.setProjectionMatrix(camera.combined);
+        batch.begin();
+        if (messageAtGnome) {
+            batch.setColor(Color.WHITE);
+            batch.draw(gnomePortrait, x + width - 210f, y + height - 8f, 190f, 190f);
+        }
+        hudFont.setColor(Color.WHITE);
+        hudFont.draw(batch, messageLayout, x + 50f, y + height - 40f);
+        hudFont.draw(batch, speakerLayout, x + width / 2f - speakerLayout.width / 2f, y + height + 15f);
+        batch.end();
+    }
+
+    private boolean isSign(ZuevkaSectorMap.Occluder object) {
+        return object.id().equals("street_sign_board") || object.id().equals("street_sign_post");
     }
 
     private void drawSprite(int index) {
@@ -227,15 +557,72 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         }
     }
 
-    private void drawBottleCount() {
-        if (map.sprites().isEmpty()) return;
+    private void drawQuestHud() {
+        if (displayedStage != gnomeQuest.stage()) {
+            displayedStage = gnomeQuest.stage();
+            objectiveLayout.setText(hudFont, "Заначка: " + gnomeQuest.objective(), Color.WHITE, 0, Align.left, false);
+        }
+        float left = camera.position.x - viewport.getWorldWidth() / 2f + 18f;
+        float top = camera.position.y + viewport.getWorldHeight() / 2f - 18f;
+        shapes.setProjectionMatrix(camera.combined);
+        Gdx.gl.glEnable(GL20.GL_BLEND);
+        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+        shapes.begin(ShapeRenderer.ShapeType.Filled);
+        shapes.setColor(.04f, .04f, .04f, .8f);
+        shapes.rect(left - 10f, top - objectiveLayout.height - 10f, objectiveLayout.width + 20f, objectiveLayout.height + 20f);
+        shapes.end();
+        Gdx.gl.glDisable(GL20.GL_BLEND);
         batch.setProjectionMatrix(camera.combined);
         batch.begin();
         hudFont.setColor(Color.WHITE);
-        hudFont.draw(batch, "ТиЧ: " + map.collectedBottleCount() + "/" + map.sprites().size(),
-            camera.position.x - viewport.getWorldWidth() / 2f + 18f,
-            camera.position.y + viewport.getWorldHeight() / 2f - 18f);
+        hudFont.draw(batch, objectiveLayout, left, top);
         batch.end();
+    }
+
+    private void drawGnomeMarker() {
+        GnomeQuest.Stage stage = gnomeQuest.stage();
+        if (!gnomeRevealed || stage == GnomeQuest.Stage.COMPLETE) return;
+        float x = GNOME_X;
+        float y = map.height - GNOME_IMAGE_Y + 75f;
+        shapes.setProjectionMatrix(camera.combined);
+        shapes.identity();
+        shapes.translate(x, y, 0f);
+        float markerScale = stage == GnomeQuest.Stage.MEET ? .7f : .49f;
+        shapes.scale(markerScale, markerScale, 1f);
+        shapes.begin(ShapeRenderer.ShapeType.Filled);
+        switch (stage) {
+            case SEARCH, SEARCH_BINS -> shapes.setColor(.76f, .79f, .84f, 1f);
+            case MEET, RETURN -> shapes.setColor(Color.YELLOW);
+        }
+        shapes.circle(0f, 5f, 5f, 24);
+        if (stage == GnomeQuest.Stage.MEET) {
+            shapes.ellipse(-5f, 18f, 10f, 12f, 24);
+            shapes.triangle(-5f, 24f, 5f, 24f, 9f, 53f);
+            shapes.triangle(-5f, 24f, 9f, 53f, -9f, 53f);
+            shapes.ellipse(-9f, 45f, 18f, 18f, 24);
+        } else {
+            drawQuestionHook(0f, 0f);
+        }
+        shapes.end();
+        shapes.identity();
+    }
+
+    private void drawQuestionHook(float x, float y) {
+        float cx = x, cy = y + 41f;
+        float prevX = cx - 13f, prevY = cy;
+        shapes.circle(prevX, prevY, 4f, 12);
+        for (int angle = 165; angle >= -60; angle -= 15) {
+            float nextX = cx + 13f * MathUtils.cosDeg(angle);
+            float nextY = cy + 14f * MathUtils.sinDeg(angle);
+            shapes.rectLine(prevX, prevY, nextX, nextY, 8f);
+            shapes.circle(nextX, nextY, 4f, 12);
+            prevX = nextX;
+            prevY = nextY;
+        }
+        shapes.rectLine(prevX, prevY, x, y + 24f, 8f);
+        shapes.circle(x, y + 24f, 4f, 12);
+        shapes.rectLine(x, y + 24f, x, y + 18f, 8f);
+        shapes.circle(x, y + 18f, 4f, 12);
     }
 
     private static ShaderProgram createCleanupShader() {
@@ -316,7 +703,8 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         for (Polygon collider : map.colliders()) shapes.polygon(collider.getTransformedVertices());
         shapes.setColor(Color.GREEN);
         for (ZuevkaSectorMap.Occluder object : map.occluders()) {
-            shapes.polygon(object.vertices());
+            for (float[] part : object.pieces()) shapes.polygon(part);
+            shapes.line(object.x(), object.y(), object.endX(), object.endY());
             shapes.line(object.x() - 6, object.y(), object.x() + 6, object.y());
             shapes.line(object.x(), object.y() - 6, object.x(), object.y() + 6);
         }
@@ -360,8 +748,11 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private void follow() {
         float halfWidth = viewport.getWorldWidth() / 2f;
         float halfHeight = viewport.getWorldHeight() / 2f;
-        camera.position.set(MathUtils.clamp(hero.x(), halfWidth, map.width - halfWidth),
-            MathUtils.clamp(hero.y(), halfHeight, map.height - halfHeight), 0f);
+        float x = MathUtils.clamp(hero.x() + cameraOffsetX, halfWidth, map.width - halfWidth);
+        float y = MathUtils.clamp(hero.y() + cameraOffsetY, halfHeight, map.height - halfHeight);
+        cameraOffsetX = x - hero.x();
+        cameraOffsetY = y - hero.y();
+        camera.position.set(x, y, 0f);
     }
 
     @Override public void resize(int width, int height) {
@@ -370,14 +761,27 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     }
 
     @Override public void dispose() {
+        if (gameCursor != null) {
+            Gdx.graphics.setSystemCursor(Cursor.SystemCursor.Arrow);
+            gameCursor.dispose();
+        }
+        if (interactCursor != null) interactCursor.dispose();
         if (gnomeVoice != null) gnomeVoice.dispose();
         if (stepSound != null) stepSound.dispose();
         if (hero != null) hero.dispose();
         if (background != null) background.dispose();
+        if (roadsideLitter != null) roadsideLitter.dispose();
+        for (Texture texture : sceneryTextures) texture.dispose();
+        for (Pixmap pixels : sceneryPixels) pixels.dispose();
         if (cleanedReference != null) cleanedReference.dispose();
         if (bucketRemovalReference != null) bucketRemovalReference.dispose();
         if (emptyYardReference != null) emptyYardReference.dispose();
         if (signBackground != null) signBackground.dispose();
+        if (gnomePortrait != null) gnomePortrait.dispose();
+        if (gnomeSprite != null) gnomeSprite.dispose();
+        if (streetLamp != null) streetLamp.dispose();
+        if (lampGlow != null) lampGlow.dispose();
+        if (asphaltLight != null) asphaltLight.dispose();
         if (bottleAtlas != null) bottleAtlas.dispose();
         if (cleanupShader != null) cleanupShader.dispose();
         if (batch != null) batch.dispose();

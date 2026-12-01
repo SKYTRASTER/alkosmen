@@ -27,6 +27,31 @@ public final class ZuevkaSectorMapTest {
         assert canReach(map, 660, 745, 1140, 440) : "No route from spawn to the garden gnome";
         assert canReach(map, 800, 590, 1140, 440) : "No route from the yard entrance to the garden gnome";
         assert canReach(map, 870, 570, 1140, 440, 5f) : "Route from beside the stump has no clearance";
+        assert canReach(map, 1140, 440, 765, 540) : "Quest bottle is unreachable from gnome";
+        var route = ZuevkaPathfinder.find(map, 660, map.height - 745, 1140, map.height - 440);
+        assert !route.isEmpty() : "Click route to gnome is missing";
+        var end = route.get(route.size() - 1);
+        assert end.dst(1140, map.height - 440) < 1f : "Click route did not reach gnome";
+        float routeX = 660, routeY = map.height - 745;
+        for (var point : route) {
+            int samples = Math.max(1, (int) Math.ceil(point.dst(routeX, routeY) / 4f));
+            for (int i = 0; i <= samples; i++) {
+                float t = (float) i / samples;
+                assert !map.blocks(AlkosmenPlayer.footprint(routeX + (point.x - routeX) * t,
+                    routeY + (point.y - routeY) * t)) : "Click route crosses an obstacle";
+            }
+            routeX = point.x; routeY = point.y;
+        }
+        GnomeQuest quest = new GnomeQuest();
+        assert quest.target() == null && !quest.collect(GnomeQuest.Bottle.BINS);
+        quest.talk();
+        assert quest.target() == GnomeQuest.Bottle.PORCH;
+        assert quest.collect(GnomeQuest.Bottle.PORCH) && !quest.collect(GnomeQuest.Bottle.PORCH);
+        assert quest.target() == GnomeQuest.Bottle.BINS;
+        assert quest.collect(GnomeQuest.Bottle.BINS) && !quest.collect(GnomeQuest.Bottle.BINS);
+        assert quest.stage() == GnomeQuest.Stage.RETURN;
+        quest.talk();
+        assert quest.stage() == GnomeQuest.Stage.COMPLETE && quest.target() == null;
         assert !at(map, 720, 560) : "Removed entrance bucket still blocks the path";
         assert !at(map, 830, 580) : "Fence post blocks the passage above its base";
         assert canReach(map, 800, 590, 830, 580) : "Cannot pass the fence post from the entrance";
@@ -43,10 +68,12 @@ public final class ZuevkaSectorMapTest {
         assert !at(map, 310, 660) : "Space beside the sign should be open";
         assert at(map, 820, 390) : "House should block";
         assert at(map, 1120, 365) : "Woodpile should block";
-        assert at(map, 1000, 580) : "Fence should block";
+        assert at(map, 1000, 655) : "Autumn fence base should block";
         assert at(map, 300, 160) : "Trees should block";
         assert at(map, 1500, 150) : "Pond should block";
-        assert at(map, 1280, 730) : "Rocks should block";
+        for (var bin : map.scenery()) {
+            assert at(map, bin.x(), map.height - bin.y() - 10) : "Bin base should block";
+        }
         assert at(map, 560, 870) : "Lamp should block";
         assert at(map, 5, 900) : "Map edge should block";
         for (Polygon polygon : map.colliders()) assert convex(polygon.getVertices()) : "Nonconvex obstacle";

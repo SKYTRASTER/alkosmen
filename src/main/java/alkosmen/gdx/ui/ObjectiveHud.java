@@ -86,7 +86,7 @@ public final class ObjectiveHud implements Disposable {
             parameters.characters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz" +
                 "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ" +
                 "абвгдеёжзийклмнопрстуфхцчшщъыьэюя" +
-                "0123456789 :/-—";
+                "0123456789 :/-—!.,";
             BitmapFont result = generator.generateFont(parameters);
             generator.dispose();
             return result;

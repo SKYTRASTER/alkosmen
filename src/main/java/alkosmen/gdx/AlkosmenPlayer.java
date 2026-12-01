@@ -49,31 +49,54 @@ public final class AlkosmenPlayer implements Disposable {
      * @param blocked returns true when the proposed player collision body is blocked
      */
     public void update(float delta, Predicate<Rectangle> blocked) {
+        updateKeyboard(delta, blocked, true);
+    }
+
+    public void updateArrows(float delta, Predicate<Rectangle> blocked) {
+        updateKeyboard(delta, blocked, false);
+    }
+
+    private void updateKeyboard(float delta, Predicate<Rectangle> blocked, boolean wasd) {
         float moveX = 0f;
         float moveY = 0f;
 
-        if (Gdx.input.isKeyPressed(Input.Keys.A) || Gdx.input.isKeyPressed(Input.Keys.LEFT)) {
+        if ((wasd && Gdx.input.isKeyPressed(Input.Keys.A)) || Gdx.input.isKeyPressed(Input.Keys.LEFT)) {
             moveX -= 1f;
         }
-        if (Gdx.input.isKeyPressed(Input.Keys.D) || Gdx.input.isKeyPressed(Input.Keys.RIGHT)) {
+        if ((wasd && Gdx.input.isKeyPressed(Input.Keys.D)) || Gdx.input.isKeyPressed(Input.Keys.RIGHT)) {
             moveX += 1f;
         }
-        if (Gdx.input.isKeyPressed(Input.Keys.W) || Gdx.input.isKeyPressed(Input.Keys.UP)) {
+        if ((wasd && Gdx.input.isKeyPressed(Input.Keys.W)) || Gdx.input.isKeyPressed(Input.Keys.UP)) {
             moveY += 1f;
         }
-        if (Gdx.input.isKeyPressed(Input.Keys.S) || Gdx.input.isKeyPressed(Input.Keys.DOWN)) {
+        if ((wasd && Gdx.input.isKeyPressed(Input.Keys.S)) || Gdx.input.isKeyPressed(Input.Keys.DOWN)) {
             moveY -= 1f;
         }
 
+        move(delta, blocked, moveX, moveY, false);
+    }
+
+    /** Moves toward a point without changing the existing keyboard controls. */
+    public void moveToward(float delta, Predicate<Rectangle> blocked, float targetX, float targetY) {
+        float dx = targetX - x, dy = targetY - y;
+        float distance = (float) Math.hypot(dx, dy);
+        if (distance < .001f) {
+            move(delta, blocked, 0f, 0f, true);
+        } else {
+            move(Math.min(delta, distance / speed), blocked, dx / distance, dy / distance, true);
+        }
+    }
+
+    private void move(float delta, Predicate<Rectangle> blocked, float moveX, float moveY, boolean diagonal) {
         if (moveX == 0f && moveY == 0f) {
             animation.update(delta, 0f, visibleHeight);
             return;
         }
 
         // Horizontal input takes precedence when both axes are pressed.
-        if (moveX != 0f) {
+        if (Math.abs(moveX) >= Math.abs(moveY)) {
             direction = moveX < 0f ? Direction.LEFT : Direction.RIGHT;
-            moveY = 0f;
+            if (!diagonal) moveY = 0f;
         } else {
             direction = moveY < 0f ? Direction.DOWN : Direction.UP;
         }

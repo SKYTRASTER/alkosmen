@@ -19,6 +19,7 @@ final class ZuevkaSectorMap {
     final float spawnX;
     final float spawnY;
     private final List<Polygon> colliders = new ArrayList<>();
+    private final List<Rectangle> colliderBounds = new ArrayList<>();
     private final List<String> colliderNames = new ArrayList<>();
     private final List<Interaction> interactions = new ArrayList<>();
     private final List<Occluder> occluders = new ArrayList<>();
@@ -26,6 +27,7 @@ final class ZuevkaSectorMap {
     private final List<Rectangle> cleanedRegions = new ArrayList<>();
     private final List<Rectangle> yardClearRegions = new ArrayList<>();
     private final List<SceneBottle> sprites = new ArrayList<>();
+    private final List<Scenery> scenery = new ArrayList<>();
     private final Polygon footprint = new Polygon(new float[8]);
 
     ZuevkaSectorMap(FileHandle file) {
@@ -39,16 +41,30 @@ final class ZuevkaSectorMap {
         spawnY = height - data.get("spawn").getFloat(1);
         for (JsonValue object : data.get("colliders")) {
             if (!object.getBoolean("enabled", true)) continue;
-            JsonValue points = object.get("points");
-            float[] vertices = new float[points.size * 2];
-            int i = 0;
-            for (JsonValue point : points) {
-                vertices[i++] = point.getFloat(0);
-                vertices[i++] = height - point.getFloat(1);
-            }
-            colliders.add(new Polygon(vertices));
+            colliders.add(new Polygon(worldVertices(object.get("points"))));
             colliderNames.add(object.getString("id"));
         }
+        if (data.has("scenery")) {
+            for (JsonValue object : data.get("scenery")) {
+                JsonValue base = object.get("base");
+                float x = base.getFloat(0), y = height - base.getFloat(1);
+                JsonValue size = object.get("size");
+                String id = object.getString("id");
+                JsonValue footprint = object.get("footprint");
+                float[] vertices = new float[footprint.size * 2];
+                int i = 0;
+                for (JsonValue offset : footprint) {
+                    vertices[i++] = x + offset.getFloat(0);
+                    vertices[i++] = y - offset.getFloat(1);
+                }
+                Polygon basePolygon = new Polygon(vertices);
+                colliders.add(basePolygon);
+                scenery.add(new Scenery(object.getString("image"), x, y, size.getFloat(0), size.getFloat(1), basePolygon));
+                colliderNames.add(id);
+            }
+            scenery.sort(java.util.Comparator.comparingDouble(Scenery::y).reversed());
+        }
+        for (Polygon collider : colliders) colliderBounds.add(collider.getBoundingRectangle());
         for (JsonValue object : data.get("interactions")) {
             JsonValue point = object.get("point");
             interactions.add(new Interaction(object.getString("id"), object.getString("type"),
@@ -56,16 +72,17 @@ final class ZuevkaSectorMap {
         }
         for (JsonValue object : data.get("occluders")) {
             if (!object.getBoolean("enabled", true)) continue;
-            JsonValue points = object.get("points");
-            float[] vertices = new float[points.size * 2];
-            int i = 0;
-            for (JsonValue point : points) {
-                vertices[i++] = point.getFloat(0);
-                vertices[i++] = height - point.getFloat(1);
+            float[] vertices = worldVertices(object.get("points"));
+            List<float[]> pieces = new ArrayList<>();
+            if (object.has("pieces")) {
+                for (JsonValue piece : object.get("pieces")) pieces.add(worldVertices(piece));
+            } else {
+                pieces.add(vertices);
             }
             JsonValue anchor = object.get("anchor");
+            JsonValue end = object.has("depth_end") ? object.get("depth_end") : anchor;
             occluders.add(new Occluder(object.getString("id"), anchor.getFloat(0),
-                height - anchor.getFloat(1), vertices));
+                height - anchor.getFloat(1), end.getFloat(0), height - end.getFloat(1), vertices, pieces));
         }
         for (JsonValue object : data.get("yard_flowers")) {
             JsonValue bounds = object.get("bounds");
@@ -103,14 +120,31 @@ final class ZuevkaSectorMap {
         }
     }
 
+    private float[] worldVertices(JsonValue points) {
+        float[] vertices = new float[points.size * 2];
+        int i = 0;
+        for (JsonValue point : points) {
+            vertices[i++] = point.getFloat(0);
+            vertices[i++] = height - point.getFloat(1);
+        }
+        return vertices;
+    }
+
     boolean blocks(Rectangle feet) {
         if (feet.x < 0 || feet.y < 0 || feet.x + feet.width > width || feet.y + feet.height > height) {
             return true;
         }
         float x = feet.x, y = feet.y, right = x + feet.width, top = y + feet.height;
-        footprint.setVertices(new float[] {x, y, right, y, right, top, x, top});
-        for (Polygon collider : colliders) {
-            if (Intersector.overlapConvexPolygons(footprint, collider)) return true;
+        float[] corners = footprint.getVertices();
+        corners[0] = corners[6] = x;
+        corners[2] = corners[4] = right;
+        corners[1] = corners[3] = y;
+        corners[5] = corners[7] = top;
+        footprint.dirty();
+        for (int i = 0; i < colliders.size(); i++) {
+            Rectangle bounds = colliderBounds.get(i);
+            if (right < bounds.x || x > bounds.x + bounds.width || top < bounds.y || y > bounds.y + bounds.height) continue;
+            if (Intersector.overlapConvexPolygons(footprint, colliders.get(i))) return true;
         }
         return false;
     }
@@ -172,6 +206,26 @@ final class ZuevkaSectorMap {
         return count;
     }
 
+    List<Scenery> scenery() {
+        return Collections.unmodifiableList(scenery);
+    }
+
+    record Scenery(String image, float x, float y, float width, float height, Polygon base) {
+        boolean inFrontOf(float footX, float footY) {
+            Rectangle bounds = base.getBoundingRectangle();
+            float column = Math.max(bounds.x, Math.min(footX, bounds.x + bounds.width));
+            float[] vertices = base.getTransformedVertices();
+            float front = Float.POSITIVE_INFINITY;
+            for (int i = 0, j = vertices.length - 2; i < vertices.length; j = i, i += 2) {
+                float a = vertices[j], b = vertices[i];
+                if (column < Math.min(a, b) || column > Math.max(a, b)) continue;
+                float ay = vertices[j + 1], by = vertices[i + 1];
+                float edgeY = a == b ? Math.min(ay, by) : ay + (column - a) / (b - a) * (by - ay);
+                front = Math.min(front, edgeY);
+            }
+            return footY > front;
+        }
+    }
     record Flower(String id, Rectangle bounds, float x, float y) { }
 
     record SceneBottle(String id, int sourceX, int sourceY, int sourceWidth, int sourceHeight,
@@ -181,9 +235,14 @@ final class ZuevkaSectorMap {
         }
     }
 
-    record Occluder(String id, float x, float y, float[] vertices) {
+    record Occluder(String id, float x, float y, float endX, float endY, float[] vertices, List<float[]> pieces) {
         boolean inFrontOf(float footY) {
             return footY > y;
+        }
+        boolean inFrontOf(float footX, float footY) {
+            if (x == endX) return inFrontOf(footY);
+            float t = Math.max(0f, Math.min(1f, (footX - x) / (endX - x)));
+            return footY > y + t * (endY - y);
         }
     }
 
