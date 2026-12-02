@@ -26,10 +26,9 @@ final class GnomeQuest {
 
     String talk() {
         return switch (stage) {
-            case MEET -> {
-                stage = Stage.SEARCH;
-                yield "Гном-пиздабол: Две бутылки припрятал. Первая у крыльца!";
-            }
+            case MEET -> "Гном-пиздабол: Я две бутылки припрятал, да забыл где. "
+                + "Одну вроде у крыльца оставил. Найдёшь её — ищи вторую у мусорных баков. "
+                + "Только верни обе, ладно?";
             case SEARCH -> "Гном-пиздабол: Ищи бутылку у крыльца!";
             case SEARCH_BINS -> "Гном-пиздабол: А последнюю я возле мусорных баков оставил.";
             case RETURN -> {
@@ -38,6 +37,10 @@ final class GnomeQuest {
             }
             case COMPLETE -> "Гном-пиздабол: Заначка на месте. Ты свой!";
         };
+    }
+
+    void accept() {
+        if (stage == Stage.MEET) stage = Stage.SEARCH;
     }
 
     boolean collect(Bottle bottle) {

@@ -42,6 +42,14 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private static final float GNOME_REVEAL_RADIUS = 260f;
     private static final float STASH_RADIUS = 65f;
     private static final float MESSAGE_CLOSE_DISTANCE = 45f;
+    private record SceneLayer(String id, String file, float x, float imageY, float width, float height) { }
+    private static final List<SceneLayer> DEFAULT_YARD_LAYERS = List.of(
+        new SceneLayer("rear_fence", "fence_rear.png", 465f, 235f, 940f, 330f),
+        new SceneLayer("house", "house.png", 475f, 65f, 680f, 454f),
+        new SceneLayer("front_fence", "fence_front.png", 815f, 410f, 605f, 302f),
+        new SceneLayer("laundry", "laundry.png", 1205f, 315f, 125f, 100f));
+    private final List<SceneLayer> yardLayers = new ArrayList<>();
+    private final java.util.Map<String, Texture> placedTextures = new java.util.HashMap<>();
     private static final float LAMP_HEIGHT = 390f;
     // Пиксели спрайта zuevka_lamp.png, отсчёт от левого верхнего угла.
     private static final float LAMP_BASE_X = 592f, LAMP_BASE_Y = 1517f;
@@ -69,9 +77,19 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private boolean gnomeSelected;
     private boolean talkWhenNear;
     private boolean messageAtGnome;
+    private boolean questOfferVisible;
     private final GlyphLayout messageLayout = new GlyphLayout();
     private final GlyphLayout speakerLayout = new GlyphLayout();
     private final GlyphLayout objectiveLayout = new GlyphLayout();
+    private final GlyphLayout acceptLayout = new GlyphLayout();
+    private final GlyphLayout declineLayout = new GlyphLayout();
+    private final GlyphLayout offerTitleLayout = new GlyphLayout();
+    private final GlyphLayout offerObjectiveLayout = new GlyphLayout();
+    private final Rectangle acceptButton = new Rectangle();
+    private final Rectangle declineButton = new Rectangle();
+    private final Rectangle dialogueBounds = new Rectangle();
+    private final GlyphLayout heroNameLayout = new GlyphLayout();
+    private final GlyphLayout gnomeNameLayout = new GlyphLayout();
     private GnomeQuest.Stage displayedStage;
     private final GnomeQuest gnomeQuest = new GnomeQuest();
     private float questMessageTime;
@@ -81,6 +99,10 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private final Rectangle stashHitbox = new Rectangle();
     private Texture background;
     private Texture roadsideLitter;
+    private final List<Texture> yardTextures = new ArrayList<>();
+    private final List<Pixmap> yardPixels = new ArrayList<>();
+    private Texture coalSmoke;
+    private float smokeTime;
     private final List<Texture> sceneryTextures = new ArrayList<>();
     private final List<Pixmap> sceneryPixels = new ArrayList<>();
     private Texture cleanedReference;
@@ -111,14 +133,35 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
 
     @Override public void create() {
         map = new ZuevkaSectorMap(Gdx.files.internal(ZuevkaSectorMap.BASE + "objects.json"));
+        for (SceneLayer layer : DEFAULT_YARD_LAYERS) {
+            Rectangle bounds = map.layout.has(layer.id()) ? map.layout.get(layer.id()) : new Rectangle(0, 0, 0, 0);
+            String image = layer.id().equals("house") ? map.layout.houseImage() : layer.file();
+            yardLayers.add(new SceneLayer(layer.id(), image, bounds.x, bounds.y, bounds.width, bounds.height));
+        }
         if (map.yardClearRegions().size() != 7) {
             throw new IllegalStateException("Expected seven yard cleanup regions");
         }
-        background = new Texture(Gdx.files.internal(ZuevkaSectorMap.BASE + "autumn_roadside.png"));
+        background = new Texture(Gdx.files.internal(ZuevkaSectorMap.BASE + "autumn_empty_yard.png"));
         if (background.getWidth() != map.width || background.getHeight() != map.height) {
             throw new IllegalStateException("Sector geometry does not match background dimensions");
         }
         background.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+        for (SceneLayer layer : yardLayers) {
+            Pixmap pixels = new Pixmap(Gdx.files.internal(ZuevkaSectorMap.BASE + layer.file()));
+            yardPixels.add(pixels);
+            Texture texture = new Texture(pixels);
+            texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+            yardTextures.add(texture);
+        }
+        for (var tile : map.layout.placedTiles()) {
+            if (!placedTextures.containsKey(tile.image())) placedTextures.put(tile.image(), new Texture(Gdx.files.internal(ZuevkaSectorMap.BASE + tile.image())));
+        }
+        for (int i = 0; i < 8; i++) {
+            String name = "smoke_frame_" + i + ".png";
+            if (Gdx.files.internal(ZuevkaSectorMap.BASE + name).exists()) placedTextures.put(name, new Texture(Gdx.files.internal(ZuevkaSectorMap.BASE + name)));
+        }
+        coalSmoke = new Texture(Gdx.files.internal(ZuevkaSectorMap.BASE + "coal_smoke.png"));
+        coalSmoke.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
         roadsideLitter = new Texture(Gdx.files.internal(ZuevkaSectorMap.BASE + "roadside_litter.png"));
         roadsideLitter.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
         for (var prop : map.scenery()) {
@@ -170,6 +213,15 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         for (TextureRegion page : hudFont.getRegions()) {
             page.getTexture().setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
         }
+        hudFont.getData().setScale(.65f);
+        heroNameLayout.setText(hudFont, "Алкосмен");
+        gnomeNameLayout.setText(hudFont, "Гном-пиздабол");
+        hudFont.getData().setScale(1f);
+        acceptLayout.setText(hudFont, "Принять");
+        declineLayout.setText(hudFont, "Отказаться");
+        offerTitleLayout.setText(hudFont, "Заначка гнома", new Color(.35f, .20f, .06f, 1f), 0, Align.left, false);
+        offerObjectiveLayout.setText(hudFont, "Цель: найти две бутылки и вернуть гному.",
+            new Color(.35f, .20f, .06f, 1f), 0, Align.left, false);
         bottleSound = Gdx.audio.newSound(Gdx.files.internal("alkosmen/sounds/scratch_bottle.wav"));
         gnomeVoice = Gdx.audio.newSound(Gdx.files.internal("alkosmen/sounds/zuevka/gnome_phrase.ogg"));
         camera = new OrthographicCamera();
@@ -196,7 +248,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             Gdx.app.error("Zuevka", "Не удалось установить курсор взаимодействия", e);
         }
         hero = new AlkosmenPlayer(map.spawnX, map.spawnY);
-        hero.setVisibleHeight(120f);
+        hero.setVisibleHeight(90f);
         try {
             stepSound = new SoundEffectPlayer("/alkosmen/sounds/step.wav");
         } catch (RuntimeException e) {
@@ -208,17 +260,21 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
 
     @Override public void render() {
         float delta = Math.min(Gdx.graphics.getDeltaTime(), .05f);
+        smokeTime += delta;
         if (Gdx.input.isKeyJustPressed(Input.Keys.F3)) showDebug = !showDebug;
         Vector2 mouse = viewport.unproject(new Vector2(Gdx.input.getX(), Gdx.input.getY()));
         GnomeQuest.Bottle targetBottle = gnomeQuest.target();
-        float stashX = targetBottle == null ? 0f : targetBottle.x;
-        float stashY = targetBottle == null ? 0f : map.height - targetBottle.imageY;
+        Rectangle stash = targetBottle == null ? null : map.layout.get(
+            targetBottle == GnomeQuest.Bottle.PORCH ? "bottle_porch" : "bottle_bins");
+        float stashX = stash == null ? 0f : stash.x;
+        float stashY = stash == null ? 0f : map.height - stash.y;
         if (targetBottle == GnomeQuest.Bottle.BINS) {
             stashHitbox.set(stashX - 4f, stashY - 9f, 30f, 18f);
         } else {
             stashHitbox.set(stashX - 15f, stashY, 30f, 50f);
         }
-        boolean overStash = targetBottle != null && stashHitbox.contains(mouse);
+        boolean overDialogue = questMessageTime > 0f && dialogueBounds.contains(mouse);
+        boolean overStash = !overDialogue && targetBottle != null && stashHitbox.contains(mouse);
         if (overStash != hoveringStash) {
             hoveringStash = overStash;
             if (overStash && interactCursor != null) Gdx.graphics.setCursor(interactCursor);
@@ -235,6 +291,15 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             route = List.of();
             talkWhenNear = false;
             collectWhenNear = false;
+        } else if (Gdx.input.isButtonJustPressed(Input.Buttons.LEFT) && overDialogue) {
+            if (questOfferVisible && acceptButton.contains(mouse)) {
+                gnomeQuest.accept();
+                questOfferVisible = false;
+                showMessage("Гном-пиздабол: Первая бутылка у крыльца!", 8f, true);
+            } else if (questOfferVisible && declineButton.contains(mouse)) {
+                questOfferVisible = false;
+                questMessageTime = 0f;
+            }
         } else if (Gdx.input.isButtonJustPressed(Input.Buttons.LEFT)) {
             Vector2 clicked = mouse;
             if (clicked.x >= 0f && clicked.x <= map.width && clicked.y >= 0f && clicked.y <= map.height) {
@@ -270,10 +335,11 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         } else {
             hero.updateArrows(delta, map::blocks);
         }
-        questMessageTime = Math.max(0f, questMessageTime - delta);
+        if (!questOfferVisible) questMessageTime = Math.max(0f, questMessageTime - delta);
         if (questMessageTime > 0f && Vector2.dst2(hero.x(), hero.y(), messageX, messageY)
                 > MESSAGE_CLOSE_DISTANCE * MESSAGE_CLOSE_DISTANCE) {
             questMessageTime = 0f;
+            questOfferVisible = false;
         }
         float gnomeDx = hero.x() - GNOME_X;
         float gnomeDy = hero.y() - (map.height - GNOME_IMAGE_Y);
@@ -337,29 +403,36 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         batch.setProjectionMatrix(camera.combined);
         batch.begin();
         batch.draw(background, 0, 0, map.width, map.height);
+        drawPlacedTiles(true);
+        drawYardLayer(0);
+        drawYardLayer(3);
+        float smokeDrift = MathUtils.sin(smokeTime * .7f) * 2f;
+        SceneLayer house = yardLayers.get(1);
+        float houseScaleX = house.width() / 680f, houseScaleY = house.height() / 454f;
+        if (map.layout.placedTiles().stream().noneMatch(t -> t.image().equals("smoke_frame_0.png"))) batch.draw(coalSmoke, house.x() + 288f * houseScaleX + smokeDrift,
+            map.height - house.imageY() - 57f * houseScaleY, 60f * houseScaleX, 105f * houseScaleY);
+        drawYardLayer(1);
+        drawPlacedTiles(false);
         batch.draw(roadsideLitter, 1038f, map.height - 796f, 344f, 88f);
         if (gnomeQuest.target() == GnomeQuest.Bottle.BINS) {
-            var bottle = GnomeQuest.Bottle.BINS;
-            batch.draw(stashBottle, bottle.x - 7f, map.height - bottle.imageY - 38f,
+            Rectangle bottle = map.layout.get("bottle_bins");
+            batch.draw(stashBottle, bottle.x - 7f, map.height - bottle.y - 38f,
                 7f, 38f, 14f, 38f, 1f, 1f, 78f);
         }
         drawRoadLighting();
+        if (!frontFenceInFront()) drawYardLayer(2);
         drawSceneObjects(false);
         for (int i = 0; i < map.sprites().size(); i++) {
             if (!map.sprites().get(i).inFrontOf(hero.y())) drawSprite(i);
         }
         hero.render(batch);
         batch.end();
-        foregroundBatch.setProjectionMatrix(camera.combined);
-        foregroundBatch.begin();
-        for (int i = 0; i < map.occluders().size(); i++) {
-            ZuevkaSectorMap.Occluder object = map.occluders().get(i);
-            if (!object.id().equals("lamp_west") && object.inFrontOf(hero.x(), hero.y())) {
-                for (PolygonRegion part : foreground.get(i)) foregroundBatch.draw(part, 0, 0);
-            }
-        }
-        foregroundBatch.end();
         batch.begin();
+        drawFenceForeground();
+        if (map.houseInFront(hero.x(), hero.y())) {
+            drawYardLayer(1);
+        }
+        if (frontFenceInFront()) drawYardLayer(2);
         drawSceneObjects(true);
         for (int i = 0; i < map.sprites().size(); i++) {
             if (map.sprites().get(i).inFrontOf(hero.y())) drawSprite(i);
@@ -373,14 +446,69 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             shapes.end();
         }
         drawGnomeSelection();
+        drawCharacterNames();
         drawGnomeMarker();
-        if (showDebug) drawDebug();
+        if (showDebug) drawDebug(mouse);
         drawQuestHud();
         drawQuestMessage();
     }
 
     private void setCleanupBounds(String name, Rectangle box) {
         cleanupShader.setUniformf(name, box.x, box.y, box.x + box.width, box.y + box.height);
+    }
+
+    private void drawPlacedTiles(boolean behindHouse) {
+        for (var tile : map.layout.placedTiles()) {
+            boolean behind = tile.layer().equals("Забор сзади") || tile.layer().equals("Хамни");
+            if (behind != behindHouse) continue;
+            if (tile.layer().startsWith("Забор") && fenceInFront(tile)) continue;
+            String image = tile.image();
+            if (image.equals("smoke_frame_0.png")) image = "smoke_frame_" + ((int)(smokeTime * 6f) % 8) + ".png";
+            Texture texture = placedTextures.get(image);
+            if (texture == null) continue;
+            Rectangle b = tile.bounds();
+            TextureRegion region = new TextureRegion(texture);
+            if (tile.flipped()) region.flip(true, false);
+            batch.draw(region, b.x, map.height - b.y - b.height, 0, 0, b.width, b.height, 1, 1, -tile.rotation());
+        }
+    }
+
+    private boolean fenceInFront(ZuevkaLayout.PlacedTile tile) {
+        Rectangle b = tile.bounds();
+        float leftY = map.height - (b.y + b.height * .96f);
+        float rightY = map.height - (b.y + b.height * .66f);
+        if (tile.flipped()) { float swap = leftY; leftY = rightY; rightY = swap; }
+        float t = MathUtils.clamp((hero.x() - b.x) / Math.max(1f, b.width), 0f, 1f);
+        return hero.y() > MathUtils.lerp(leftY, rightY, t);
+    }
+
+    private void drawFenceForeground() {
+        for (var tile : map.layout.placedTiles()) {
+            if (!tile.layer().startsWith("Забор") || !fenceInFront(tile)) continue;
+            Texture texture = placedTextures.get(tile.image());
+            if (texture == null) continue;
+            Rectangle b = tile.bounds();
+            TextureRegion region = new TextureRegion(texture);
+            if (tile.flipped()) region.flip(true, false);
+            batch.draw(region, b.x, map.height - b.y - b.height, 0, 0, b.width, b.height, 1, 1, -tile.rotation());
+        }
+    }
+
+    private void drawYardLayer(int index) {
+        SceneLayer layer = yardLayers.get(index);
+        batch.draw(yardTextures.get(index), layer.x(), map.height - layer.imageY() - layer.height(),
+            layer.width(), layer.height());
+    }
+
+    private boolean frontFenceInFront() {
+        SceneLayer fence = yardLayers.get(2);
+        if (fence.width() == 0f || fence.height() == 0f) return false;
+        float imageY = 410f + (map.height - hero.y() - fence.imageY()) * 302f / fence.height();
+        float heroX = 815f + (hero.x() - fence.x()) * 605f / fence.width();
+        float t = MathUtils.clamp((heroX - 945f) / (1403f - 945f), 0f, 1f);
+        float fenceBase = 677f + t * (551f - 677f);
+        if (heroX < 945f) fenceBase = 643f + MathUtils.clamp((heroX - 822f) / 123f, 0f, 1f) * 34f;
+        return imageY < fenceBase;
     }
 
     private ZuevkaSectorMap.Scenery sceneryAt(Vector2 point) {
@@ -408,8 +536,9 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         }
         for (RoadLamp lamp : ROAD_LAMPS) drawLamp(lamp, foreground);
         GnomeQuest.Bottle bottle = gnomeQuest.target();
-        if (bottle == GnomeQuest.Bottle.PORCH && (hero.y() > map.height - bottle.imageY) == foreground) {
-            batch.draw(stashBottle, bottle.x - 10f, map.height - bottle.imageY, 20f, 47f);
+        Rectangle porchBottle = map.layout.get("bottle_porch");
+        if (bottle == GnomeQuest.Bottle.PORCH && (hero.y() > map.height - porchBottle.y) == foreground) {
+            batch.draw(stashBottle, porchBottle.x - 10f, map.height - porchBottle.y, 20f, 47f);
         }
     }
 
@@ -482,9 +611,11 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
 
     private void talkToGnome() {
         showMessage(gnomeQuest.talk(), 8f, true);
+        questOfferVisible = gnomeQuest.stage() == GnomeQuest.Stage.MEET;
     }
 
     private void showMessage(String text, float duration, boolean atGnome) {
+        questOfferVisible = false;
         int separator = text.indexOf(':');
         String speaker = separator < 0 ? "" : text.substring(0, separator);
         String dialogue = separator < 0 ? text : text.substring(separator + 1).trim();
@@ -512,11 +643,14 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private void drawQuestMessage() {
         if (questMessageTime <= 0f) return;
         float width = viewport.getWorldWidth() - 120f;
-        float height = Math.max(110f, messageLayout.height + 50f);
+        float height = questMessageHeight();
         float left = camera.position.x - viewport.getWorldWidth() / 2f;
         float bottom = camera.position.y - viewport.getWorldHeight() / 2f;
         float x = left + 60f;
         float y = bottom + 25f;
+        dialogueBounds.set(x, y, width, height + 26f);
+        acceptButton.set(x + 50f, y + 14f, 160f, 36f);
+        declineButton.set(x + 225f, y + 14f, 160f, 36f);
         shapes.setProjectionMatrix(camera.combined);
         Gdx.gl.glEnable(GL20.GL_BLEND);
         Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
@@ -532,6 +666,11 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         shapes.setColor(.78f, .55f, .22f, 1f);
         shapes.rect(x + width / 2f - 150f, y + height - 12f, 6f, 38f);
         shapes.rect(x + width / 2f + 144f, y + height - 12f, 6f, 38f);
+        if (questOfferVisible) {
+            shapes.setColor(.30f, .20f, .12f, 1f);
+            shapes.rect(acceptButton.x, acceptButton.y, acceptButton.width, acceptButton.height);
+            shapes.rect(declineButton.x, declineButton.y, declineButton.width, declineButton.height);
+        }
         shapes.end();
         Gdx.gl.glDisable(GL20.GL_BLEND);
         batch.setProjectionMatrix(camera.combined);
@@ -541,9 +680,25 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             batch.draw(gnomePortrait, x + width - 210f, y + height - 8f, 190f, 190f);
         }
         hudFont.setColor(Color.WHITE);
-        hudFont.draw(batch, messageLayout, x + 50f, y + height - 40f);
+        if (questOfferVisible) {
+            hudFont.draw(batch, offerTitleLayout, x + 50f, y + height - 35f);
+            hudFont.draw(batch, messageLayout, x + 50f, y + height - 72f);
+            hudFont.draw(batch, offerObjectiveLayout, x + 50f, y + 85f);
+        } else {
+            hudFont.draw(batch, messageLayout, x + 50f, y + height - 40f);
+        }
         hudFont.draw(batch, speakerLayout, x + width / 2f - speakerLayout.width / 2f, y + height + 15f);
+        if (questOfferVisible) {
+            hudFont.draw(batch, acceptLayout, acceptButton.x + (acceptButton.width - acceptLayout.width) / 2f,
+                acceptButton.y + (acceptButton.height + acceptLayout.height) / 2f);
+            hudFont.draw(batch, declineLayout, declineButton.x + (declineButton.width - declineLayout.width) / 2f,
+                declineButton.y + (declineButton.height + declineLayout.height) / 2f);
+        }
         batch.end();
+    }
+
+    private float questMessageHeight() {
+        return Math.max(110f, messageLayout.height + (questOfferVisible ? 175f : 50f));
     }
 
     private boolean isSign(ZuevkaSectorMap.Occluder object) {
@@ -579,11 +734,29 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         batch.end();
     }
 
+    private void drawCharacterNames() {
+        batch.setProjectionMatrix(camera.combined);
+        batch.begin();
+        hudFont.getData().setScale(.65f);
+        drawName(heroNameLayout, hero.x(), hero.y() + hero.visibleHeight() + 16f);
+        if (gnomeRevealed) drawName(gnomeNameLayout, GNOME_X, map.height - 350f);
+        hudFont.getData().setScale(1f);
+        hudFont.setColor(Color.WHITE);
+        batch.end();
+    }
+
+    private void drawName(GlyphLayout name, float x, float y) {
+        hudFont.setColor(0f, 0f, 0f, .9f);
+        hudFont.draw(batch, name, x - name.width / 2f + 1f, y - 1f);
+        hudFont.setColor(Color.WHITE);
+        hudFont.draw(batch, name, x - name.width / 2f, y);
+    }
+
     private void drawGnomeMarker() {
         GnomeQuest.Stage stage = gnomeQuest.stage();
         if (!gnomeRevealed || stage == GnomeQuest.Stage.COMPLETE) return;
         float x = GNOME_X;
-        float y = map.height - GNOME_IMAGE_Y + 75f;
+        float y = map.height - GNOME_IMAGE_Y + 96f;
         shapes.setProjectionMatrix(camera.combined);
         shapes.identity();
         shapes.translate(x, y, 0f);
@@ -696,7 +869,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         return shader;
     }
 
-    private void drawDebug() {
+    private void drawDebug(Vector2 mouse) {
         shapes.setProjectionMatrix(camera.combined);
         shapes.begin(ShapeRenderer.ShapeType.Line);
         shapes.setColor(Color.RED);
@@ -715,6 +888,19 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             shapes.line(flower.x(), flower.y() - 6, flower.x(), flower.y() + 6);
         }
         shapes.setColor(Color.ORANGE);
+        ZuevkaSectorMap.Scenery selectedProp = sceneryAt(mouse);
+        int selectedLayer = selectedProp == null ? yardLayerAt(mouse) : -1;
+        if (selectedProp != null) {
+            shapes.setColor(Color.CYAN);
+            shapes.rect(selectedProp.x() - selectedProp.width() / 2f, selectedProp.y(),
+                selectedProp.width(), selectedProp.height());
+        }
+        if (selectedLayer >= 0) {
+            SceneLayer layer = yardLayers.get(selectedLayer);
+            shapes.setColor(Color.CYAN);
+            shapes.rect(layer.x(), map.height - layer.imageY() - layer.height(), layer.width(), layer.height());
+        }
+        shapes.setColor(Color.ORANGE);
         for (ZuevkaSectorMap.SceneBottle sprite : map.sprites()) {
             if (!sprite.pickup().collected()) shapes.rect(sprite.x(), sprite.y(), sprite.width(), sprite.height());
         }
@@ -722,6 +908,16 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         shapes.end();
         batch.setProjectionMatrix(camera.combined);
         batch.begin();
+        if (selectedProp != null) {
+            debugFont.setColor(Color.CYAN);
+            debugFont.draw(batch, selectedProp.image(), selectedProp.x() - selectedProp.width() / 2f,
+                selectedProp.y() + selectedProp.height() + 14f);
+        }
+        if (selectedLayer >= 0) {
+            SceneLayer layer = yardLayers.get(selectedLayer);
+            debugFont.setColor(Color.CYAN);
+            debugFont.draw(batch, layer.id(), layer.x(), map.height - layer.imageY() + 14f);
+        }
         debugFont.setColor(Color.RED);
         for (int i = 0; i < map.colliders().size(); i++) {
             Polygon collider = map.colliders().get(i);
@@ -743,6 +939,18 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             }
         }
         batch.end();
+    }
+
+    private int yardLayerAt(Vector2 point) {
+        for (int i = yardLayers.size() - 1; i >= 0; i--) {
+            SceneLayer layer = yardLayers.get(i);
+            float u = (point.x - layer.x()) / layer.width();
+            float v = (map.height - point.y - layer.imageY()) / layer.height();
+            if (u < 0f || u >= 1f || v < 0f || v >= 1f) continue;
+            Pixmap pixels = yardPixels.get(i);
+            if ((pixels.getPixel((int) (u * pixels.getWidth()), (int) (v * pixels.getHeight())) & 255) >= 128) return i;
+        }
+        return -1;
     }
 
     private void follow() {
@@ -771,6 +979,10 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         if (hero != null) hero.dispose();
         if (background != null) background.dispose();
         if (roadsideLitter != null) roadsideLitter.dispose();
+        if (coalSmoke != null) coalSmoke.dispose();
+        for (Texture texture : placedTextures.values()) texture.dispose();
+        for (Texture texture : yardTextures) texture.dispose();
+        for (Pixmap pixels : yardPixels) pixels.dispose();
         for (Texture texture : sceneryTextures) texture.dispose();
         for (Pixmap pixels : sceneryPixels) pixels.dispose();
         if (cleanedReference != null) cleanedReference.dispose();

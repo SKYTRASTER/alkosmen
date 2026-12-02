@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<map version="1.10" tiledversion="1.12.2" orientation="orthogonal" renderorder="right-down" width="1672" height="941" tilewidth="1" tileheight="1" infinite="0" nextlayerid="9" nextobjectid="35">
+ <tileset firstgid="1" name="zuevka" tilewidth="1774" tileheight="1163" tilecount="7" columns="0" objectalignment="bottomleft">
+  <tile id="0">
+   <image source="fence_rear.png" width="1774" height="887"/>
+  </tile>
+  <tile id="1">
+   <image source="house.png" width="1536" height="1024"/>
+  </tile>
+  <tile id="2">
+   <image source="fence_front.png" width="1774" height="887"/>
+  </tile>
+  <tile id="3">
+   <image source="laundry.png" width="1352" height="1163"/>
+  </tile>
+  <tile id="4">
+   <image source="bin_west.png" width="144" height="210"/>
+  </tile>
+  <tile id="5">
+   <image source="bin_middle.png" width="144" height="210"/>
+  </tile>
+  <tile id="6">
+   <image source="bin_east.png" width="144" height="210"/>
+  </tile>
+ </tileset>
+ <tileset firstgid="8" source="fence_segment.tsx"/>
+ <tileset firstgid="11" source="spruce.tsx"/>
+ <tileset firstgid="12" source="street_sign_tile.tsx"/>
+ <tileset firstgid="13" source="birch.tsx"/>
+ <tileset firstgid="14" source="rocks_and_duck.tsx"/>
+ <tileset firstgid="16" source="smoke_animated.tsx"/>
+ <tileset firstgid="24" source="wooden_barracks.tsx"/>
+ <imagelayer id="1" name="Фон" locked="1">
+  <image source="autumn_empty_yard.png" width="1672" height="941"/>
+ </imagelayer>
+ <objectgroup id="8" name="Хамни" locked="1">
+  <object id="25" gid="14" x="1198" y="378" width="178" height="116"/>
+  <object id="26" gid="14" x="1272.5" y="422.5" width="178" height="116"/>
+ </objectgroup>
+ <objectgroup id="5" name="Забор сзади" locked="1" offsetx="-100" offsety="-64">
+  <object id="21" gid="2147483657" x="229.98" y="558.713" width="482.684" height="217.935" rotation="3.18297"/>
+  <object id="20" gid="10" x="306.667" y="474" width="836" height="216.333"/>
+  <object id="16" gid="2147483657" x="1075.75" y="409.36" width="313.838" height="157.281"/>
+  <object id="27" gid="2147483657" x="366.658" y="596.033" width="482.684" height="217.935" rotation="3.18297"/>
+ </objectgroup>
+ <objectgroup id="6" name="Дом" locked="1">
+  <object id="30" gid="24" x="499.061" y="474.939" width="808.667" height="473.333"/>
+  <object id="32" gid="16" x="750" y="85" width="180" height="482"/>
+  <object id="33" gid="16" x="660" y="99" width="180" height="482"/>
+  <object id="34" gid="16" x="950" y="89" width="180" height="482"/>
+ </objectgroup>
+ <objectgroup id="7" name="Забор спереди" locked="1">
+  <object id="19" gid="9" x="853.081" y="676.36" width="417.573" height="230.693"/>
+  <object id="17" gid="9" x="1138.43" y="607.427" width="418.691" height="228.456"/>
+ </objectgroup>
+ <objectgroup color="#ffcc00" id="3" name="Бутылки" locked="1">
+  <object id="8" name="bottle_porch" x="690" y="431.667">
+   <point/>
+  </object>
+  <object id="9" name="bottle_bins" x="1412.67" y="810">
+   <point/>
+  </object>
+ </objectgroup>
+ <objectgroup draworder="index" id="2" name="Предметы" locked="1" offsetx="-75.6667" offsety="-12">
+  <object id="5" name="bin_west" gid="5" x="1142.9" y="777.333" width="116.2" height="169.4"/>
+  <object id="6" name="bin_middle" gid="6" x="1317.57" y="822" width="116.2" height="169.4"/>
+  <object id="7" name="bin_east" gid="7" x="1484.56" y="850.333" width="116.2" height="169.4"/>
+  <object id="23" gid="2147483652" x="755.571" y="410.201" width="92.7225" height="75.1143" rotation="-359.778"/>
+  <object id="24" gid="12" x="555" y="921.583" width="179.333" height="204.667"/>
+ </objectgroup>
+</map>

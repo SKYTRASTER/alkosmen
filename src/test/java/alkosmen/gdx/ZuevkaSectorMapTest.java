@@ -45,6 +45,8 @@ public final class ZuevkaSectorMapTest {
         GnomeQuest quest = new GnomeQuest();
         assert quest.target() == null && !quest.collect(GnomeQuest.Bottle.BINS);
         quest.talk();
+        assert quest.stage() == GnomeQuest.Stage.MEET && quest.target() == null;
+        quest.accept();
         assert quest.target() == GnomeQuest.Bottle.PORCH;
         assert quest.collect(GnomeQuest.Bottle.PORCH) && !quest.collect(GnomeQuest.Bottle.PORCH);
         assert quest.target() == GnomeQuest.Bottle.BINS;

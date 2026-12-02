@@ -18,6 +18,7 @@ final class ZuevkaSectorMap {
     final float height;
     final float spawnX;
     final float spawnY;
+    final ZuevkaLayout layout;
     private final List<Polygon> colliders = new ArrayList<>();
     private final List<Rectangle> colliderBounds = new ArrayList<>();
     private final List<String> colliderNames = new ArrayList<>();
@@ -31,18 +32,30 @@ final class ZuevkaSectorMap {
     private final Polygon footprint = new Polygon(new float[8]);
 
     ZuevkaSectorMap(FileHandle file) {
-        this(new JsonReader().parse(file));
+        this(new JsonReader().parse(file), new ZuevkaLayout(file.sibling("editor.tmx")));
     }
 
     ZuevkaSectorMap(JsonValue data) {
+        this(data, null);
+    }
+
+    private ZuevkaSectorMap(JsonValue data, ZuevkaLayout layout) {
+        this.layout = layout;
         width = data.getFloat("width");
         height = data.getFloat("height");
         spawnX = data.get("spawn").getFloat(0);
         spawnY = height - data.get("spawn").getFloat(1);
         for (JsonValue object : data.get("colliders")) {
             if (!object.getBoolean("enabled", true)) continue;
-            colliders.add(new Polygon(worldVertices(object.get("points"))));
-            colliderNames.add(object.getString("id"));
+            String id = object.getString("id");
+            if (usesBarracks() && (id.equals("house") || id.equals("house_roof_projection")
+                    || id.equals("porch_roof_projection") || id.equals("porch_railing")
+                    || id.equals("east_woodpile"))) continue;
+            float[] vertices = worldVertices(object.get("points"));
+            if (layout != null && (id.equals("front_fence") || id.equals("front_left_fence") || id.equals("front_right_fence") || id.equals("rear_fence") || id.equals("left_fence")) && !layout.has((id.equals("front_right_fence") || id.equals("front_left_fence")) ? "front_fence" : id.equals("left_fence") ? "rear_fence" : id)) continue;
+            if (layout != null) adjustCollider(id, vertices);
+            colliders.add(new Polygon(vertices));
+            colliderNames.add(id);
         }
         if (data.has("scenery")) {
             for (JsonValue object : data.get("scenery")) {
@@ -50,20 +63,71 @@ final class ZuevkaSectorMap {
                 float x = base.getFloat(0), y = height - base.getFloat(1);
                 JsonValue size = object.get("size");
                 String id = object.getString("id");
+                float width = size.getFloat(0), spriteHeight = size.getFloat(1);
+                float scaleX = 1f, scaleY = 1f;
+                if (layout != null) {
+                    Rectangle bounds = layout.get(id);
+                    x = bounds.x + bounds.width / 2f;
+                    y = height - bounds.y - bounds.height;
+                    scaleX = bounds.width / width;
+                    scaleY = bounds.height / spriteHeight;
+                    width = bounds.width;
+                    spriteHeight = bounds.height;
+                }
                 JsonValue footprint = object.get("footprint");
                 float[] vertices = new float[footprint.size * 2];
                 int i = 0;
                 for (JsonValue offset : footprint) {
-                    vertices[i++] = x + offset.getFloat(0);
-                    vertices[i++] = y - offset.getFloat(1);
+                    vertices[i++] = x + offset.getFloat(0) * scaleX;
+                    vertices[i++] = y - offset.getFloat(1) * scaleY;
                 }
                 Polygon basePolygon = new Polygon(vertices);
                 colliders.add(basePolygon);
-                scenery.add(new Scenery(object.getString("image"), x, y, size.getFloat(0), size.getFloat(1), basePolygon));
+                scenery.add(new Scenery(object.getString("image"), x, y, width, spriteHeight, basePolygon));
                 colliderNames.add(id);
             }
-            scenery.sort(java.util.Comparator.comparingDouble(Scenery::y).reversed());
         }
+        if (layout != null) {
+            int segmentNumber = 1;
+            for (Rectangle bounds : layout.fenceSegments()) {
+                float x = bounds.x + bounds.width / 2f;
+                float y = height - bounds.y - bounds.height;
+                float[] base = {
+                    x - bounds.width * .38f, y + bounds.height * .25f,
+                    x + bounds.width * .38f, y + bounds.height * .02f,
+                    x + bounds.width * .38f, y - bounds.height * .03f,
+                    x - bounds.width * .38f, y + bounds.height * .20f
+                };
+                Polygon polygon = new Polygon(base);
+                colliders.add(polygon);
+                colliderNames.add("fence_segment_" + segmentNumber++);
+                scenery.add(new Scenery("fence_segment.png", x, y, bounds.width, bounds.height, polygon));
+            }
+        }
+        if (layout != null) {
+            int number = 1;
+            for (ZuevkaLayout.PlacedTile tile : layout.placedTiles()) {
+                if (!tile.layer().startsWith("Забор")) continue;
+                if (tile.image().equals("fence_broken_grey.png")) {
+                    addFenceCollider(tile, 0.04f, 0.29f, number++);
+                    addFenceCollider(tile, 0.49f, 0.97f, number++);
+                } else {
+                    addFenceCollider(tile, 0.04f, 0.96f, number++);
+                }
+            }
+        }
+        if (usesBarracks()) {
+            Rectangle house = layout.get("house");
+            // Основание здания в пикселях wooden_barracks.png, без крыши и стен по высоте.
+            float[] base = {200, 820, 480, 970, 1340, 800, 1060, 650};
+            for (int i = 0; i < base.length; i += 2) {
+                base[i] = house.x + base[i] * house.width / 1536f;
+                base[i + 1] = height - house.y - base[i + 1] * house.height / 1024f;
+            }
+            colliders.add(new Polygon(base));
+            colliderNames.add("barracks_base");
+        }
+        scenery.sort(java.util.Comparator.comparingDouble(Scenery::y).reversed());
         for (Polygon collider : colliders) colliderBounds.add(collider.getBoundingRectangle());
         for (JsonValue object : data.get("interactions")) {
             JsonValue point = object.get("point");
@@ -117,6 +181,61 @@ final class ZuevkaSectorMap {
             JsonValue bounds = object.get("bounds");
             yardClearRegions.add(new Rectangle(bounds.getFloat(0), bounds.getFloat(1),
                 bounds.getFloat(2), bounds.getFloat(3)));
+        }
+    }
+
+    private boolean usesBarracks() {
+        return layout != null && layout.houseImage().equals("wooden_barracks.png");
+    }
+
+    boolean houseInFront(float footX, float footY) {
+        Rectangle house = layout.get("house");
+        if (!usesBarracks()) return footY > height - house.y - house.height * .75f;
+        float x = (footX - house.x) * 1536f / house.width;
+        float imageY = (height - footY - house.y) * 1024f / house.height;
+        float frontY = x < 480f
+            ? 820f + (x - 200f) * 150f / 280f
+            : 970f - (x - 480f) * 170f / 860f;
+        return imageY < frontY;
+    }
+
+    private void addFenceCollider(ZuevkaLayout.PlacedTile tile, float start, float end, int number) {
+        Rectangle b = tile.bounds();
+        float[] vertices = new float[8];
+        float[] xs = {start, end, end, start};
+        float[] offsets = {-0.025f, -0.025f, 0.025f, 0.025f};
+        double angle = Math.toRadians(tile.rotation());
+        for (int i = 0; i < 4; i++) {
+            float x = xs[i] * b.width;
+            float relativeY = (tile.flipped() ? .66f + .30f * xs[i] : .96f - .30f * xs[i]) * b.height;
+            float y = relativeY - b.height + offsets[i] * b.height;
+            float rotatedX = (float)(x * Math.cos(angle) - y * Math.sin(angle));
+            float rotatedY = (float)(x * Math.sin(angle) + y * Math.cos(angle));
+            vertices[i * 2] = b.x + rotatedX;
+            vertices[i * 2 + 1] = height - (b.y + b.height + rotatedY);
+        }
+        colliders.add(new Polygon(vertices));
+        colliderNames.add("tiled_fence_" + number);
+    }
+
+    private void adjustCollider(String id, float[] vertices) {
+        String layer = switch (id) {
+            case "house", "house_roof_projection", "porch_roof_projection", "porch_railing" -> "house";
+            case "front_fence", "front_right_fence" -> "front_fence";
+            case "rear_fence", "left_fence" -> "rear_fence";
+            default -> null;
+        };
+        if (layer == null) return;
+        Rectangle reference = switch (layer) {
+            case "house" -> new Rectangle(475f, 65f, 680f, 454f);
+            case "front_fence" -> new Rectangle(815f, 410f, 605f, 302f);
+            default -> new Rectangle(465f, 235f, 940f, 330f);
+        };
+        Rectangle current = layout.get(layer);
+        for (int i = 0; i < vertices.length; i += 2) {
+            vertices[i] = current.x + (vertices[i] - reference.x) * current.width / reference.width;
+            float imageY = height - vertices[i + 1];
+            vertices[i + 1] = height - current.y - (imageY - reference.y) * current.height / reference.height;
         }
     }
 
