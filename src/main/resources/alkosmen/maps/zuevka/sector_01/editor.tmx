@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<map version="1.10" tiledversion="1.12.2" orientation="orthogonal" renderorder="right-down" width="1672" height="941" tilewidth="1" tileheight="1" infinite="0" nextlayerid="10" nextobjectid="43">
+ <tileset firstgid="1" name="zuevka" tilewidth="1774" tileheight="1163" tilecount="7" columns="0" objectalignment="bottomleft">
+  <tile id="0">
+   <image source="fence_rear.png" width="1774" height="887"/>
+  </tile>
+  <tile id="1">
+   <image source="house.png" width="1536" height="1024"/>
+  </tile>
+  <tile id="2">
+   <image source="fence_front.png" width="1774" height="887"/>
+  </tile>
+  <tile id="3">
+   <image source="laundry.png" width="1352" height="1163"/>
+  </tile>
+  <tile id="4">
+   <image source="bin_west.png" width="144" height="210"/>
+  </tile>
+  <tile id="5">
+   <image source="bin_middle.png" width="144" height="210"/>
+  </tile>
+  <tile id="6">
+   <image source="bin_east.png" width="144" height="210"/>
+  </tile>
+ </tileset>
+ <tileset firstgid="8" source="fence_segment.tsx"/>
+ <tileset firstgid="11" source="spruce.tsx"/>
+ <tileset firstgid="12" source="street_sign_tile.tsx"/>
+ <tileset firstgid="13" source="birch.tsx"/>
+ <tileset firstgid="14" source="rocks_and_duck.tsx"/>
+ <tileset firstgid="16" source="smoke_animated.tsx"/>
+ <tileset firstgid="24" source="wooden_barracks.tsx"/>
+ <tileset firstgid="25" source="street_lamp.tsx"/>
+ <tileset firstgid="26" source="mailbox.tsx"/>
+ <imagelayer id="1" name="Фон" locked="1">
+  <image source="autumn_empty_yard.png" width="1672" height="941"/>
+ </imagelayer>
+ <objectgroup id="8" name="Хамни" locked="1">
+  <object id="25" gid="14" x="1198" y="378" width="178" height="116"/>
+  <object id="26" gid="14" x="1272.5" y="422.5" width="178" height="116"/>
+ </objectgroup>
+ <objectgroup id="5" name="Забор сзади" locked="1" offsetx="-100" offsety="-64">
+  <object id="20" gid="10" x="306.667" y="474" width="836" height="216.333"/>
+  <object id="16" gid="2147483657" x="1075.75" y="409.36" width="313.838" height="157.281"/>
+ </objectgroup>
+ <objectgroup id="6" name="Дом" locked="1">
+  <object id="30" gid="24" x="520.061" y="463.939" width="808.667" height="473.333"/>
+  <object id="32" gid="16" x="751" y="53" width="180" height="482"/>
+  <object id="33" gid="16" x="660" y="73" width="180" height="482"/>
+  <object id="34" gid="16" x="970" y="84" width="180" height="482"/>
+ </objectgroup>
+ <objectgroup id="7" name="Забор спереди" locked="1">
+  <object id="19" gid="9" x="857.581" y="673.86" width="417.573" height="230.693"/>
+  <object id="17" gid="9" x="1138.43" y="607.427" width="418.691" height="228.456"/>
+  <object id="27" gid="2147483657" x="408.356" y="557.614" width="527.802" height="158.586" rotation="9.75208"/>
+  <object id="21" gid="2147483657" x="71.2156" y="460.141" width="595.017" height="152.254" rotation="9.06032"/>
+ </objectgroup>
+ <objectgroup color="#ffcc00" id="3" name="Бутылки" visible="0" locked="1">
+  <object id="8" name="bottle_porch" x="690" y="431.667">
+   <point/>
+  </object>
+  <object id="9" name="bottle_bins" x="1412.67" y="810">
+   <point/>
+  </object>
+ </objectgroup>
+ <objectgroup draworder="index" id="2" name="Предметы" offsetx="-75.6667" offsety="-12">
+  <object id="5" name="bin_west" gid="5" x="1142.9" y="777.333" width="116.2" height="169.4"/>
+  <object id="6" name="bin_middle" gid="6" x="1317.57" y="822" width="116.2" height="169.4"/>
+  <object id="7" name="bin_east" gid="7" x="1484.56" y="850.333" width="116.2" height="169.4"/>
+  <object id="23" gid="2147483652" x="696.571" y="384.201" width="92.7225" height="75.1143" rotation="-359.778"/>
+  <object id="24" gid="12" x="528" y="566.583" width="179.333" height="204.667"/>
+  <object id="42" name="mailbox" gid="2147483674" x="1031.26" y="601.532" width="42.6667" height="54.6667" rotation="359.465"/>
+ </objectgroup>
+ <objectgroup id="9" name="Коллизии" visible="0" locked="1">
+  <object id="35" x="821" y="606">
+   <polyline points="0,0 -255,-70 -265,-48 -302,-49 -328,-75 -329,-88 -641,-170"/>
+  </object>
+  <object id="36" x="937" y="672">
+   <polygon points="0,0 575,-147 550,-183 -48,-36"/>
+  </object>
+  <object id="37" x="826.046" y="606">
+   <polyline points="0,0 38.4147,-25.3138 -560.046,-193.397 -231.499,-242 -221.39,-211.623 -221.39,-203.523 -48.5239,-157.958 112.211,-183.272 153.659,-171.121 191.954,-182.234 176.954,-207 145.954,-205 111.954,-211"/>
+  </object>
+  <object id="39" x="1091" y="413">
+   <polyline points="0,0 172,-29 241,8 348,-13 367,-34 463,-5"/>
+  </object>
+  <object id="40" x="1091" y="413">
+   <polyline points="0,0 -63,-31 140,-54 155,-56"/>
+  </object>
+ </objectgroup>
+</map>
