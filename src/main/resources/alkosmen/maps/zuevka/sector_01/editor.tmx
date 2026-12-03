@@ -71,7 +71,7 @@
   <object id="24" gid="12" x="528" y="566.583" width="179.333" height="204.667"/>
   <object id="42" name="mailbox" gid="2147483674" x="1031.26" y="601.532" width="42.6667" height="54.6667" rotation="359.465"/>
  </objectgroup>
- <objectgroup id="9" name="Коллизии" locked="1">
+ <objectgroup id="9" name="Коллизии" visible="0" locked="1">
   <object id="35" x="821" y="606">
    <polyline points="0,0 -255,-70 -265,-48 -302,-49 -328,-75 -329,-88 -641,-170"/>
   </object>

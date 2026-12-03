@@ -130,6 +130,9 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private Texture letterClosed;
     private Texture letterOpen;
     private Texture mapEnvelope;
+    private Texture postcardFront;
+    private Texture postcardBack;
+    private Texture worldSectorOne;
     private boolean mapFromMail;
     private int letterStage;
     private float letterAnimation;
@@ -200,6 +203,10 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         signBackground.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
         gnomePortrait = new Texture(Gdx.files.internal("alkosmen/ui/portraits/gnome.png"));
         letterClosed = new Texture(Gdx.files.internal("alkosmen/ui/letters/soviet_envelope.png"));
+        worldSectorOne = new Texture(Gdx.files.internal("alkosmen/ui/levels/zuevka_world_sector_current.png"));
+        worldSectorOne.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+        postcardFront = new Texture(Gdx.files.internal("alkosmen/ui/letters/mozol_postcard_front.png"));
+        postcardBack = new Texture(Gdx.files.internal("alkosmen/ui/letters/mozol_postcard_back.png"));
         mapEnvelope = new Texture(Gdx.files.internal("alkosmen/ui/letters/map_envelope.png"));
         letterOpen = new Texture(Gdx.files.internal("alkosmen/ui/letters/open_envelope.png"));
         gnomePortrait.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
@@ -322,19 +329,22 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             route = List.of();
             if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) letterStage = 0;
             else if (Gdx.input.isButtonJustPressed(Input.Buttons.LEFT) && letterClose.contains(mouse)
-                    && letterStage != 2 && (letterStage != 5 || !mapFromMail)) letterStage = 0;
-            else if ((letterStage == 1) && (Gdx.input.isKeyJustPressed(Input.Keys.RIGHT)
+                    && letterStage != 2) letterStage = 0;
+            else if ((letterStage == 1 || letterStage == 3) && (Gdx.input.isKeyJustPressed(Input.Keys.RIGHT)
                     || (Gdx.input.isButtonJustPressed(Input.Buttons.LEFT) && pageRight.contains(mouse)))) {
-                letterStage = 3;
-            } else if ((letterStage == 2 || letterStage == 3 || (letterStage == 5 && mapFromMail))
+                letterStage = letterStage == 1 ? 3 : 6;
+            } else if ((letterStage == 2 || letterStage == 3 || letterStage == 6 || letterStage == 7)
                     && (Gdx.input.isKeyJustPressed(Input.Keys.LEFT)
                     || (Gdx.input.isButtonJustPressed(Input.Buttons.LEFT) && pageLeft.contains(mouse)))) {
-                if (letterStage == 5) letterStage = mapFromMail ? 3 : 0;
+                if (letterStage == 7) letterStage = 6;
+                else if (letterStage == 6) letterStage = 3;
                 else letterStage = 1;
             } else if (Gdx.input.isButtonJustPressed(Input.Buttons.LEFT) && letterStage == 1) {
                 letterStage = 2; letterAnimation = 0f;
             } else if (Gdx.input.isButtonJustPressed(Input.Buttons.LEFT) && letterStage == 3) {
                 letterStage = 5; mapUnlocked = true; mapFromMail = true;
+            } else if (Gdx.input.isButtonJustPressed(Input.Buttons.LEFT) && letterStage == 6) {
+                letterStage = 7;
             }
         } else if (keyboard) {
             route = List.of();
@@ -503,7 +513,18 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             camera.position.y - viewport.getWorldHeight() / 2f,
             viewport.getWorldWidth(), viewport.getWorldHeight());
         shapes.setColor(.22f, .12f, .07f, 1f);
-        if (letterStage == 5 || letterStage == 4) shapes.rect(x, y, width, height);
+        if (letterStage == 4) shapes.rect(x, y, width, height);
+        float aspect = (float) worldSectorOne.getWidth() / worldSectorOne.getHeight();
+        float gridWidth = Math.min(width - 18f, (height - 18f) * aspect);
+        float gridHeight = gridWidth / aspect;
+        float gridX = camera.position.x - gridWidth / 2f;
+        float gridY = camera.position.y - gridHeight / 2f;
+        float cellWidth = gridWidth / 3f;
+        float cellHeight = gridHeight / 3f;
+        if (letterStage == 5) {
+            shapes.setColor(Color.WHITE);
+            shapes.rect(gridX, gridY, gridWidth, gridHeight);
+        }
         if (letterStage == 4) {
             shapes.setColor(.57f, .47f, .32f, 1f);
             for (int row = 0; row < 4; row++) for (int col = 0; col < 6; col++)
@@ -515,33 +536,58 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         batch.setColor(Color.WHITE);
         if (letterStage <= 2) batch.draw(letterClosed, x, y, width, height);
         if (letterStage == 3) batch.draw(mapEnvelope, x, y, width, height);
+        if (letterStage == 6) batch.draw(postcardFront, x, camera.position.y - width / 4f, width, width / 2f);
+        if (letterStage == 7) batch.draw(postcardBack, x, camera.position.y - width / 4f, width, width / 2f);
+        if (letterStage == 5) batch.draw(worldSectorOne, gridX, gridY + cellHeight * 2f, cellWidth, cellHeight);
         if (letterStage == 2) {
             batch.setColor(1f, 1f, 1f, letterAnimation);
             batch.draw(letterOpen, x, y + (1f - letterAnimation) * 20f, width, height);
             batch.setColor(Color.WHITE);
         }
         hudFont.setColor(Color.WHITE);
-        if (letterStage == 5) hudFont.draw(batch, "Карта локаций — пока не готова", x + 60f, camera.position.y);
+        if (letterStage == 7) {
+            hudFont.setColor(.18f, .20f, .30f, 1f);
+            hudFont.draw(batch, "От кого: Мозоль", x + width * .06f, camera.position.y + width * .16f);
+            hudFont.draw(batch, "Кому: Алкосмену", x + width * .68f, camera.position.y - width * .02f);
+            hudFont.setColor(Color.WHITE);
+        }
         if (letterStage == 4) hudFont.draw(batch, "Рюкзак", x + 75f, y + height - 30f);
         if (letterStage != 2 && letterStage != 5) hudFont.draw(batch, "Esc — закрыть", x + 15f, y - 8f);
         batch.end();
         shapes.begin(ShapeRenderer.ShapeType.Filled);
+        if (letterStage == 5) {
+            float playerX = gridX + MathUtils.clamp(hero.x() / map.width, 0f, 1f) * cellWidth;
+            float playerY = gridY + cellHeight * 2f + MathUtils.clamp(hero.y() / map.height, 0f, 1f) * cellHeight;
+            shapes.setColor(.05f, .05f, .05f, 1f);
+            shapes.circle(playerX, playerY, 6f, 20);
+            shapes.setColor(1f, .85f, .1f, 1f);
+            shapes.circle(playerX, playerY, 4f, 20);
+        }
         shapes.setColor(.16f, .09f, .05f, .95f);
-        if (letterStage != 2 && (letterStage != 5 || !mapFromMail)) shapes.rect(letterClose.x, letterClose.y, letterClose.width, letterClose.height);
-        if (letterStage == 2 || letterStage == 3 || (letterStage == 5 && mapFromMail)) shapes.rect(pageLeft.x, pageLeft.y, pageLeft.width, pageLeft.height);
-        if (letterStage == 1) shapes.rect(pageRight.x, pageRight.y, pageRight.width, pageRight.height);
+        if (letterStage != 2) shapes.rect(letterClose.x, letterClose.y, letterClose.width, letterClose.height);
+        if (letterStage == 2 || letterStage == 3 || letterStage == 6 || letterStage == 7) shapes.rect(pageLeft.x, pageLeft.y, pageLeft.width, pageLeft.height);
+        if (letterStage == 1 || letterStage == 3) shapes.rect(pageRight.x, pageRight.y, pageRight.width, pageRight.height);
         shapes.end();
         shapes.begin(ShapeRenderer.ShapeType.Line);
         shapes.setColor(1f, .92f, .72f, 1f);
-        if (letterStage != 2 && (letterStage != 5 || !mapFromMail)) {
+        if (letterStage == 5) {
+            shapes.setColor(.32f, .28f, .22f, 1f);
+            shapes.rect(gridX, gridY, gridWidth, gridHeight);
+            shapes.line(gridX + cellWidth, gridY, gridX + cellWidth, gridY + gridHeight);
+            shapes.line(gridX + cellWidth * 2f, gridY, gridX + cellWidth * 2f, gridY + gridHeight);
+            shapes.line(gridX, gridY + cellHeight, gridX + gridWidth, gridY + cellHeight);
+            shapes.line(gridX, gridY + cellHeight * 2f, gridX + gridWidth, gridY + cellHeight * 2f);
+            shapes.setColor(1f, .92f, .72f, 1f);
+        }
+        if (letterStage != 2) {
             shapes.line(letterClose.x + 10f, letterClose.y + 10f, letterClose.x + 26f, letterClose.y + 26f);
             shapes.line(letterClose.x + 10f, letterClose.y + 26f, letterClose.x + 26f, letterClose.y + 10f);
         }
-        if (letterStage == 2 || letterStage == 3 || (letterStage == 5 && mapFromMail)) {
+        if (letterStage == 2 || letterStage == 3 || letterStage == 6 || letterStage == 7) {
             shapes.line(pageLeft.x + 29f, pageLeft.y + 41f, pageLeft.x + 14f, pageLeft.y + 28f);
             shapes.line(pageLeft.x + 14f, pageLeft.y + 28f, pageLeft.x + 29f, pageLeft.y + 15f);
         }
-        if (letterStage == 1) {
+        if (letterStage == 1 || letterStage == 3) {
             shapes.line(pageRight.x + 15f, pageRight.y + 41f, pageRight.x + 30f, pageRight.y + 28f);
             shapes.line(pageRight.x + 30f, pageRight.y + 28f, pageRight.x + 15f, pageRight.y + 15f);
         }
@@ -1152,7 +1198,10 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         if (emptyYardReference != null) emptyYardReference.dispose();
         if (signBackground != null) signBackground.dispose();
         if (gnomePortrait != null) gnomePortrait.dispose();
+        if (postcardFront != null) postcardFront.dispose();
+        if (postcardBack != null) postcardBack.dispose();
         if (mapEnvelope != null) mapEnvelope.dispose();
+        if (worldSectorOne != null) worldSectorOne.dispose();
         if (letterClosed != null) letterClosed.dispose();
         if (letterOpen != null) letterOpen.dispose();
         if (gnomeSprite != null) gnomeSprite.dispose();
