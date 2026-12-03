@@ -43,10 +43,10 @@
   <object id="16" gid="2147483657" x="1075.75" y="409.36" width="313.838" height="157.281"/>
  </objectgroup>
  <objectgroup id="6" name="Дом" locked="1">
-  <object id="30" gid="24" x="499.061" y="474.939" width="808.667" height="473.333"/>
-  <object id="32" gid="16" x="750" y="85" width="180" height="482"/>
-  <object id="33" gid="16" x="660" y="99" width="180" height="482"/>
-  <object id="34" gid="16" x="950" y="89" width="180" height="482"/>
+  <object id="30" gid="24" x="520.061" y="463.939" width="808.667" height="473.333"/>
+  <object id="32" gid="16" x="751" y="53" width="180" height="482"/>
+  <object id="33" gid="16" x="660" y="73" width="180" height="482"/>
+  <object id="34" gid="16" x="970" y="84" width="180" height="482"/>
  </objectgroup>
  <objectgroup id="7" name="Забор спереди" locked="1">
   <object id="19" gid="9" x="853.081" y="676.36" width="417.573" height="230.693"/>
@@ -66,7 +66,7 @@
   <object id="5" name="bin_west" gid="5" x="1142.9" y="777.333" width="116.2" height="169.4"/>
   <object id="6" name="bin_middle" gid="6" x="1317.57" y="822" width="116.2" height="169.4"/>
   <object id="7" name="bin_east" gid="7" x="1484.56" y="850.333" width="116.2" height="169.4"/>
-  <object id="23" gid="2147483652" x="755.571" y="410.201" width="92.7225" height="75.1143" rotation="-359.778"/>
+  <object id="23" gid="2147483652" x="696.571" y="384.201" width="92.7225" height="75.1143" rotation="-359.778"/>
   <object id="24" gid="12" x="555" y="921.583" width="179.333" height="204.667"/>
  </objectgroup>
 </map>

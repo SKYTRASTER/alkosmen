@@ -50,23 +50,16 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         new SceneLayer("laundry", "laundry.png", 1205f, 315f, 125f, 100f));
     private final List<SceneLayer> yardLayers = new ArrayList<>();
     private final java.util.Map<String, Texture> placedTextures = new java.util.HashMap<>();
-    private static final float LAMP_HEIGHT = 390f;
     // Пиксели спрайта zuevka_lamp.png, отсчёт от левого верхнего угла.
     private static final float LAMP_BASE_X = 592f, LAMP_BASE_Y = 1517f;
     private static final float LAMP_BULB_X = 154f, LAMP_BULB_Y = 253f;
     private record RoadLamp(float x, float imageY, boolean facesRight, float roadOffsetY,
                             float width, float height) {
-        RoadLamp(float x, float imageY, boolean facesRight, float roadOffsetY) {
-            this(x, imageY, facesRight, roadOffsetY, 1024f * LAMP_HEIGHT / 1536f, LAMP_HEIGHT);
-        }
         float bulbOffsetX(float scale) {
             return (facesRight ? 1f : -1f) * (LAMP_BASE_X - LAMP_BULB_X) * scale;
         }
     }
-    private static final List<RoadLamp> DEFAULT_ROAD_LAMPS = List.of(
-        new RoadLamp(564f, 886f, true, -120f),
-        new RoadLamp(1362f, 841f, false, 52f));
-    private List<RoadLamp> roadLamps = DEFAULT_ROAD_LAMPS;
+    private List<RoadLamp> roadLamps = List.of();
     private OrthographicCamera camera;
     private Viewport viewport;
     private SpriteBatch batch;

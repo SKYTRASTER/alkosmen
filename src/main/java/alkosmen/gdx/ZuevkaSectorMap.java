@@ -48,7 +48,7 @@ final class ZuevkaSectorMap {
         for (JsonValue object : data.get("colliders")) {
             if (!object.getBoolean("enabled", true)) continue;
             String id = object.getString("id");
-            if (layout != null && !layout.lamps().isEmpty()
+            if (layout != null
                     && (id.equals("lamp_west") || id.equals("lamp_east"))) continue;
             if (usesBarracks() && (id.equals("house") || id.equals("house_roof_projection")
                     || id.equals("porch_roof_projection") || id.equals("porch_railing")
