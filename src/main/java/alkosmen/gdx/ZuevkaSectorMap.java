@@ -65,6 +65,7 @@ final class ZuevkaSectorMap {
                 float x = base.getFloat(0), y = height - base.getFloat(1);
                 JsonValue size = object.get("size");
                 String id = object.getString("id");
+                if (layout != null && !layout.has(id)) continue;
                 float width = size.getFloat(0), spriteHeight = size.getFloat(1);
                 float scaleX = 1f, scaleY = 1f;
                 if (layout != null) {
@@ -143,6 +144,28 @@ final class ZuevkaSectorMap {
             }
         }
         scenery.sort(java.util.Comparator.comparingDouble(Scenery::y).reversed());
+        if (layout != null && !layout.collisionShapes().isEmpty()) {
+            colliders.clear();
+            colliderNames.clear();
+            com.badlogic.gdx.math.EarClippingTriangulator triangulator = new com.badlogic.gdx.math.EarClippingTriangulator();
+            int index = 1;
+            for (float[] source : layout.collisionShapes()) {
+                float[] vertices = source.clone();
+                for (int i = 1; i < vertices.length; i += 2) vertices[i] = height - vertices[i];
+                short[] triangles = triangulator.computeTriangles(vertices).toArray();
+                for (int i = 0; i < triangles.length; i += 3) {
+                    float[] triangle = new float[6];
+                    for (int j = 0; j < 3; j++) {
+                        int vertex = triangles[i + j] * 2;
+                        triangle[j * 2] = vertices[vertex];
+                        triangle[j * 2 + 1] = vertices[vertex + 1];
+                    }
+                    colliders.add(new Polygon(triangle));
+                    colliderNames.add("tmx_collision_" + index);
+                }
+                index++;
+            }
+        }
         for (Polygon collider : colliders) colliderBounds.add(collider.getBoundingRectangle());
         for (JsonValue object : data.get("interactions")) {
             JsonValue point = object.get("point");
@@ -150,6 +173,7 @@ final class ZuevkaSectorMap {
                 point.getFloat(0), height - point.getFloat(1), object.getFloat("radius")));
         }
         for (JsonValue object : data.get("occluders")) {
+            if (layout != null) break;
             if (!object.getBoolean("enabled", true)) continue;
             float[] vertices = worldVertices(object.get("points"));
             List<float[]> pieces = new ArrayList<>();
@@ -164,6 +188,7 @@ final class ZuevkaSectorMap {
                 height - anchor.getFloat(1), end.getFloat(0), height - end.getFloat(1), vertices, pieces));
         }
         for (JsonValue object : data.get("yard_flowers")) {
+            if (layout != null) break;
             JsonValue bounds = object.get("bounds");
             JsonValue anchor = object.get("anchor");
             float boxHeight = bounds.getFloat(3);
@@ -204,6 +229,7 @@ final class ZuevkaSectorMap {
     }
 
     boolean houseInFront(float footX, float footY) {
+        if (layout == null || !layout.has("house")) return false;
         Rectangle house = layout.get("house");
         if (!usesBarracks()) return footY > height - house.y - house.height * .75f;
         float x = (footX - house.x) * 1536f / house.width;

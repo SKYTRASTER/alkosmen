@@ -101,6 +101,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private final List<Pixmap> yardPixels = new ArrayList<>();
     private Texture coalSmoke;
     private float smokeTime;
+    private final java.util.Map<String, Texture> tmxTextures = new java.util.HashMap<>();
     private final List<Texture> sceneryTextures = new ArrayList<>();
     private final List<Pixmap> sceneryPixels = new ArrayList<>();
     private Texture cleanedReference;
@@ -125,6 +126,18 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private Cursor gameCursor;
     private Cursor interactCursor;
     private boolean hoveringStash;
+    private boolean hoveringQuestObject;
+    private Texture letterClosed;
+    private Texture letterOpen;
+    private Texture mapEnvelope;
+    private boolean mapFromMail;
+    private int letterStage;
+    private float letterAnimation;
+    private boolean mailUnread = true;
+    private boolean mapUnlocked;
+    private final Rectangle pageLeft = new Rectangle();
+    private final Rectangle pageRight = new Rectangle();
+    private final Rectangle letterClose = new Rectangle();
     private boolean collectWhenNear;
     private List<Vector2> route = List.of();
     private int routeIndex;
@@ -163,6 +176,9 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             String name = "smoke_frame_" + i + ".png";
             if (Gdx.files.internal(ZuevkaSectorMap.BASE + name).exists()) placedTextures.put(name, new Texture(Gdx.files.internal(ZuevkaSectorMap.BASE + name)));
         }
+        for (var tile : map.layout.sceneTiles()) {
+            tmxTextures.computeIfAbsent(tile.image(), path -> new Texture(Gdx.files.internal(path)));
+        }
         coalSmoke = new Texture(Gdx.files.internal(ZuevkaSectorMap.BASE + "coal_smoke.png"));
         coalSmoke.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
         roadsideLitter = new Texture(Gdx.files.internal(ZuevkaSectorMap.BASE + "roadside_litter.png"));
@@ -183,6 +199,9 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         signBackground = new Texture(Gdx.files.internal(ZuevkaSectorMap.BASE + "sign_background_reference.png"));
         signBackground.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
         gnomePortrait = new Texture(Gdx.files.internal("alkosmen/ui/portraits/gnome.png"));
+        letterClosed = new Texture(Gdx.files.internal("alkosmen/ui/letters/soviet_envelope.png"));
+        mapEnvelope = new Texture(Gdx.files.internal("alkosmen/ui/letters/map_envelope.png"));
+        letterOpen = new Texture(Gdx.files.internal("alkosmen/ui/letters/open_envelope.png"));
         gnomePortrait.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
         gnomeSprite = new Texture(Gdx.files.internal("alkosmen/ui/npc/gnome.png"));
         gnomeSprite.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
@@ -263,6 +282,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
 
     @Override public void render() {
         float delta = Math.min(Gdx.graphics.getDeltaTime(), .05f);
+        if (letterStage == 2) letterAnimation = Math.min(1f, letterAnimation + delta * 1.5f);
         smokeTime += delta;
         if (Gdx.input.isKeyJustPressed(Input.Keys.F3)) showDebug = !showDebug;
         Vector2 mouse = viewport.unproject(new Vector2(Gdx.input.getX(), Gdx.input.getY()));
@@ -278,19 +298,45 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         }
         boolean overDialogue = questMessageTime > 0f && dialogueBounds.contains(mouse);
         boolean overStash = !overDialogue && targetBottle != null && stashHitbox.contains(mouse);
-        if (overStash != hoveringStash) {
-            hoveringStash = overStash;
-            if (overStash && interactCursor != null) Gdx.graphics.setCursor(interactCursor);
+        boolean overQuestObject = overStash || (!overDialogue && isQuestObjectAt(mouse));
+        hoveringStash = overStash;
+        if (overQuestObject != hoveringQuestObject) {
+            hoveringQuestObject = overQuestObject;
+            if (overQuestObject && interactCursor != null) Gdx.graphics.setCursor(interactCursor);
             else if (gameCursor != null) Gdx.graphics.setCursor(gameCursor);
         }
         float panSpeed = 450f * delta;
-        if (Gdx.input.isKeyPressed(Input.Keys.A)) cameraOffsetX -= panSpeed;
-        if (Gdx.input.isKeyPressed(Input.Keys.D)) cameraOffsetX += panSpeed;
-        if (Gdx.input.isKeyPressed(Input.Keys.W)) cameraOffsetY += panSpeed;
-        if (Gdx.input.isKeyPressed(Input.Keys.S)) cameraOffsetY -= panSpeed;
+        if (letterStage == 0 && Gdx.input.isKeyPressed(Input.Keys.A)) cameraOffsetX -= panSpeed;
+        if (letterStage == 0 && Gdx.input.isKeyPressed(Input.Keys.D)) cameraOffsetX += panSpeed;
+        if (letterStage == 0 && Gdx.input.isKeyPressed(Input.Keys.W)) cameraOffsetY += panSpeed;
+        if (letterStage == 0 && Gdx.input.isKeyPressed(Input.Keys.S)) cameraOffsetY -= panSpeed;
         boolean keyboard = Gdx.input.isKeyPressed(Input.Keys.UP) || Gdx.input.isKeyPressed(Input.Keys.DOWN)
             || Gdx.input.isKeyPressed(Input.Keys.LEFT) || Gdx.input.isKeyPressed(Input.Keys.RIGHT);
-        if (keyboard) {
+        if (Gdx.input.isKeyJustPressed(Input.Keys.I)) { letterStage = letterStage == 4 ? 0 : 4; route = List.of(); }
+        if (Gdx.input.isKeyJustPressed(Input.Keys.M)) {
+            if (mapUnlocked) { letterStage = letterStage == 5 ? 0 : 5; mapFromMail = false; route = List.of(); }
+            else { showMessage("Алкосмен: Карты пока нет. Надо проверить почту.", 4f, false); }
+        }
+        if (letterStage > 0) {
+            keyboard = false;
+            route = List.of();
+            if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) letterStage = 0;
+            else if (Gdx.input.isButtonJustPressed(Input.Buttons.LEFT) && letterClose.contains(mouse)
+                    && letterStage != 2 && (letterStage != 5 || !mapFromMail)) letterStage = 0;
+            else if ((letterStage == 1) && (Gdx.input.isKeyJustPressed(Input.Keys.RIGHT)
+                    || (Gdx.input.isButtonJustPressed(Input.Buttons.LEFT) && pageRight.contains(mouse)))) {
+                letterStage = 3;
+            } else if ((letterStage == 2 || letterStage == 3 || (letterStage == 5 && mapFromMail))
+                    && (Gdx.input.isKeyJustPressed(Input.Keys.LEFT)
+                    || (Gdx.input.isButtonJustPressed(Input.Buttons.LEFT) && pageLeft.contains(mouse)))) {
+                if (letterStage == 5) letterStage = mapFromMail ? 3 : 0;
+                else letterStage = 1;
+            } else if (Gdx.input.isButtonJustPressed(Input.Buttons.LEFT) && letterStage == 1) {
+                letterStage = 2; letterAnimation = 0f;
+            } else if (Gdx.input.isButtonJustPressed(Input.Buttons.LEFT) && letterStage == 3) {
+                letterStage = 5; mapUnlocked = true; mapFromMail = true;
+            }
+        } else if (keyboard) {
             route = List.of();
             talkWhenNear = false;
             collectWhenNear = false;
@@ -303,6 +349,15 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
                 questOfferVisible = false;
                 questMessageTime = 0f;
             }
+        } else if (Gdx.input.isButtonJustPressed(Input.Buttons.LEFT) && overQuestObject && !overStash) {
+            route = List.of();
+            routeIndex = 0;
+            talkWhenNear = false;
+            collectWhenNear = false;
+            questMessageTime = 0f;
+            letterStage = 1;
+            mailUnread = false;
+            letterAnimation = 0f;
         } else if (Gdx.input.isButtonJustPressed(Input.Buttons.LEFT)) {
             Vector2 clicked = mouse;
             if (clicked.x >= 0f && clicked.x <= map.width && clicked.y >= 0f && clicked.y <= map.height) {
@@ -336,7 +391,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             if (Vector2.dst2(hero.x(), hero.y(), target.x, target.y) < .01f) routeIndex++;
             else if (hero.x() == previousX && hero.y() == previousY && delta > 0f) route = List.of();
         } else {
-            hero.updateArrows(delta, map::blocks);
+            if (letterStage == 0) hero.updateArrows(delta, map::blocks);
         }
         if (!questOfferVisible) questMessageTime = Math.max(0f, questMessageTime - delta);
         if (questMessageTime > 0f && Vector2.dst2(hero.x(), hero.y(), messageX, messageY)
@@ -406,40 +461,13 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         batch.setProjectionMatrix(camera.combined);
         batch.begin();
         batch.draw(background, 0, 0, map.width, map.height);
-        drawPlacedTiles(true);
-        drawYardLayer(0);
-        drawYardLayer(3);
-        float smokeDrift = MathUtils.sin(smokeTime * .7f) * 2f;
-        SceneLayer house = yardLayers.get(1);
-        float houseScaleX = house.width() / 680f, houseScaleY = house.height() / 454f;
-        if (map.layout.placedTiles().stream().noneMatch(t -> t.image().equals("smoke_frame_0.png"))) batch.draw(coalSmoke, house.x() + 288f * houseScaleX + smokeDrift,
-            map.height - house.imageY() - 57f * houseScaleY, 60f * houseScaleX, 105f * houseScaleY);
-        drawYardLayer(1);
-        drawPlacedTiles(false);
-        batch.draw(roadsideLitter, 1038f, map.height - 796f, 344f, 88f);
+        drawRoadLighting();
         if (gnomeQuest.target() == GnomeQuest.Bottle.BINS) {
             Rectangle bottle = map.layout.get("bottle_bins");
             batch.draw(stashBottle, bottle.x - 7f, map.height - bottle.y - 38f,
                 7f, 38f, 14f, 38f, 1f, 1f, 78f);
         }
-        drawRoadLighting();
-        if (!frontFenceInFront()) drawYardLayer(2);
-        drawSceneObjects(false);
-        for (int i = 0; i < map.sprites().size(); i++) {
-            if (!map.sprites().get(i).inFrontOf(hero.y())) drawSprite(i);
-        }
-        hero.render(batch);
-        batch.end();
-        batch.begin();
-        drawFenceForeground();
-        if (map.houseInFront(hero.x(), hero.y())) {
-            drawYardLayer(1);
-        }
-        if (frontFenceInFront()) drawYardLayer(2);
-        drawSceneObjects(true);
-        for (int i = 0; i < map.sprites().size(); i++) {
-            if (map.sprites().get(i).inFrontOf(hero.y())) drawSprite(i);
-        }
+        drawTmxObjects();
         batch.end();
         if (hoveringStash && targetBottle != null && targetBottle == gnomeQuest.target()) {
             shapes.setProjectionMatrix(camera.combined);
@@ -451,9 +479,145 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         drawGnomeSelection();
         drawCharacterNames();
         drawGnomeMarker();
+        drawMailMarker();
         if (showDebug) drawDebug(mouse);
         drawQuestHud();
         drawQuestMessage();
+        if (letterStage > 0) drawLetter();
+    }
+
+    private void drawLetter() {
+        float width = Math.min(viewport.getWorldWidth() * .78f, 690f);
+        float height = width * 2f / 3f;
+        float x = camera.position.x - width / 2f;
+        float y = camera.position.y - height / 2f;
+        pageLeft.set(x - 52f, camera.position.y - 28f, 44f, 56f);
+        pageRight.set(x + width + 8f, camera.position.y - 28f, 44f, 56f);
+        letterClose.set(x + width - 40f, y + height - 40f, 36f, 36f);
+        shapes.setProjectionMatrix(camera.combined);
+        Gdx.gl.glEnable(GL20.GL_BLEND);
+        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+        shapes.begin(ShapeRenderer.ShapeType.Filled);
+        shapes.setColor(0f, 0f, 0f, .72f);
+        shapes.rect(camera.position.x - viewport.getWorldWidth() / 2f,
+            camera.position.y - viewport.getWorldHeight() / 2f,
+            viewport.getWorldWidth(), viewport.getWorldHeight());
+        shapes.setColor(.22f, .12f, .07f, 1f);
+        if (letterStage == 5 || letterStage == 4) shapes.rect(x, y, width, height);
+        if (letterStage == 4) {
+            shapes.setColor(.57f, .47f, .32f, 1f);
+            for (int row = 0; row < 4; row++) for (int col = 0; col < 6; col++)
+                shapes.rect(x + 75f + col * 86f, y + 70f + row * 65f, 68f, 52f);
+        }
+        shapes.end();
+        batch.setProjectionMatrix(camera.combined);
+        batch.begin();
+        batch.setColor(Color.WHITE);
+        if (letterStage <= 2) batch.draw(letterClosed, x, y, width, height);
+        if (letterStage == 3) batch.draw(mapEnvelope, x, y, width, height);
+        if (letterStage == 2) {
+            batch.setColor(1f, 1f, 1f, letterAnimation);
+            batch.draw(letterOpen, x, y + (1f - letterAnimation) * 20f, width, height);
+            batch.setColor(Color.WHITE);
+        }
+        hudFont.setColor(Color.WHITE);
+        if (letterStage == 5) hudFont.draw(batch, "Карта локаций — пока не готова", x + 60f, camera.position.y);
+        if (letterStage == 4) hudFont.draw(batch, "Рюкзак", x + 75f, y + height - 30f);
+        if (letterStage != 2 && letterStage != 5) hudFont.draw(batch, "Esc — закрыть", x + 15f, y - 8f);
+        batch.end();
+        shapes.begin(ShapeRenderer.ShapeType.Filled);
+        shapes.setColor(.16f, .09f, .05f, .95f);
+        if (letterStage != 2 && (letterStage != 5 || !mapFromMail)) shapes.rect(letterClose.x, letterClose.y, letterClose.width, letterClose.height);
+        if (letterStage == 2 || letterStage == 3 || (letterStage == 5 && mapFromMail)) shapes.rect(pageLeft.x, pageLeft.y, pageLeft.width, pageLeft.height);
+        if (letterStage == 1) shapes.rect(pageRight.x, pageRight.y, pageRight.width, pageRight.height);
+        shapes.end();
+        shapes.begin(ShapeRenderer.ShapeType.Line);
+        shapes.setColor(1f, .92f, .72f, 1f);
+        if (letterStage != 2 && (letterStage != 5 || !mapFromMail)) {
+            shapes.line(letterClose.x + 10f, letterClose.y + 10f, letterClose.x + 26f, letterClose.y + 26f);
+            shapes.line(letterClose.x + 10f, letterClose.y + 26f, letterClose.x + 26f, letterClose.y + 10f);
+        }
+        if (letterStage == 2 || letterStage == 3 || (letterStage == 5 && mapFromMail)) {
+            shapes.line(pageLeft.x + 29f, pageLeft.y + 41f, pageLeft.x + 14f, pageLeft.y + 28f);
+            shapes.line(pageLeft.x + 14f, pageLeft.y + 28f, pageLeft.x + 29f, pageLeft.y + 15f);
+        }
+        if (letterStage == 1) {
+            shapes.line(pageRight.x + 15f, pageRight.y + 41f, pageRight.x + 30f, pageRight.y + 28f);
+            shapes.line(pageRight.x + 30f, pageRight.y + 28f, pageRight.x + 15f, pageRight.y + 15f);
+        }
+        shapes.end();
+    }
+
+    private void drawMailMarker() {
+        if (!mailUnread) return;
+        for (var tile : map.layout.sceneTiles()) {
+            if (!tile.quest().equals("mailbox")) continue;
+            Rectangle b = tile.bounds();
+            float x = b.x + b.width / 2f, y = map.height - b.y + 12f;
+            shapes.setProjectionMatrix(camera.combined);
+            shapes.begin(ShapeRenderer.ShapeType.Filled);
+            shapes.setColor(1f, .91f, .55f, 1f);
+            shapes.rect(x - 11f, y, 22f, 14f);
+            shapes.end();
+            shapes.begin(ShapeRenderer.ShapeType.Line);
+            shapes.setColor(.35f, .20f, .08f, 1f);
+            shapes.rect(x - 11f, y, 22f, 14f);
+            shapes.line(x - 11f, y + 14f, x, y + 6f);
+            shapes.line(x + 11f, y + 14f, x, y + 6f);
+            shapes.end();
+        }
+    }
+
+    private boolean isQuestObjectAt(Vector2 point) {
+        for (var tile : map.layout.sceneTiles()) {
+            if (tile.quest().isEmpty()) continue;
+            Rectangle b = tile.bounds();
+            if (point.x >= b.x && point.x <= b.x + b.width
+                    && point.y >= map.height - b.y - b.height && point.y <= map.height - b.y) return true;
+        }
+        return false;
+    }
+
+    private void drawTmxObjects() {
+        List<ZuevkaLayout.SceneTile> tiles = map.layout.sceneTiles();
+        int heroIndex = tiles.size();
+        for (int i = 0; i < tiles.size(); i++) {
+            var tile = tiles.get(i);
+            Rectangle b = tile.bounds();
+            if (hero.x() < b.x || hero.x() > b.x + b.width) continue;
+            String image = tile.image();
+            if (image.contains("smoke_frame_")) continue;
+            boolean inFront;
+            if (image.endsWith("wooden_barracks.png") || image.endsWith("house.png")) {
+                inFront = map.houseInFront(hero.x(), hero.y());
+            } else if (image.endsWith("fence_intact_grey.png") || image.endsWith("fence_broken_grey.png")) {
+                inFront = fenceInFront(new ZuevkaLayout.PlacedTile(image, b, tile.flipX(), tile.rotation(), ""));
+            } else {
+                inFront = hero.y() > map.height - b.y - b.height * .95f;
+            }
+            if (inFront) { heroIndex = i; break; }
+        }
+        for (int i = 0; i <= tiles.size(); i++) {
+            if (i == heroIndex) {
+                drawSceneObjects(false);
+                hero.render(batch);
+                drawSceneObjects(true);
+            }
+            if (i == tiles.size()) break;
+            var tile = tiles.get(i);
+            Rectangle b = tile.bounds();
+            Texture texture = tmxTextures.get(tile.image());
+            if (tile.image().endsWith("smoke_frame_0.png")) {
+                texture = placedTextures.get("smoke_frame_" + ((int)(smokeTime * 6f) % 8) + ".png");
+            }
+            if (texture == null) continue;
+            TextureRegion region = new TextureRegion(texture);
+            region.flip(tile.flipX(), tile.flipY());
+            batch.setColor(1f, 1f, 1f, tile.opacity());
+            batch.draw(region, b.x, map.height - b.y - b.height, 0, 0,
+                b.width, b.height, 1f, 1f, -tile.rotation());
+            batch.setColor(Color.WHITE);
+        }
     }
 
     private void setCleanupBounds(String name, Rectangle box) {
@@ -531,13 +695,6 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         if ((hero.y() > gnomeFoot) == foreground) {
             batch.draw(gnomeSprite, GNOME_X - 45f, gnomeFoot - 10f, 90f, 110f);
         }
-        for (int i = 0; i < sceneryTextures.size(); i++) {
-            var prop = map.scenery().get(i);
-            if (prop.inFrontOf(hero.x(), hero.y()) == foreground) {
-                batch.draw(sceneryTextures.get(i), prop.x() - prop.width() / 2f, prop.y(), prop.width(), prop.height());
-            }
-        }
-        for (RoadLamp lamp : roadLamps) drawLamp(lamp, foreground);
         GnomeQuest.Bottle bottle = gnomeQuest.target();
         Rectangle porchBottle = map.layout.get("bottle_porch");
         if (bottle == GnomeQuest.Bottle.PORCH && (hero.y() > map.height - porchBottle.y) == foreground) {
@@ -984,6 +1141,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         if (background != null) background.dispose();
         if (roadsideLitter != null) roadsideLitter.dispose();
         if (coalSmoke != null) coalSmoke.dispose();
+        for (Texture texture : tmxTextures.values()) texture.dispose();
         for (Texture texture : placedTextures.values()) texture.dispose();
         for (Texture texture : yardTextures) texture.dispose();
         for (Pixmap pixels : yardPixels) pixels.dispose();
@@ -994,6 +1152,9 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         if (emptyYardReference != null) emptyYardReference.dispose();
         if (signBackground != null) signBackground.dispose();
         if (gnomePortrait != null) gnomePortrait.dispose();
+        if (mapEnvelope != null) mapEnvelope.dispose();
+        if (letterClosed != null) letterClosed.dispose();
+        if (letterOpen != null) letterOpen.dispose();
         if (gnomeSprite != null) gnomeSprite.dispose();
         if (streetLamp != null) streetLamp.dispose();
         if (lampGlow != null) lampGlow.dispose();
