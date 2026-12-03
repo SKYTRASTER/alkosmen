@@ -54,14 +54,19 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     // Пиксели спрайта zuevka_lamp.png, отсчёт от левого верхнего угла.
     private static final float LAMP_BASE_X = 592f, LAMP_BASE_Y = 1517f;
     private static final float LAMP_BULB_X = 154f, LAMP_BULB_Y = 253f;
-    private record RoadLamp(float x, float imageY, boolean facesRight, float roadOffsetY) {
+    private record RoadLamp(float x, float imageY, boolean facesRight, float roadOffsetY,
+                            float width, float height) {
+        RoadLamp(float x, float imageY, boolean facesRight, float roadOffsetY) {
+            this(x, imageY, facesRight, roadOffsetY, 1024f * LAMP_HEIGHT / 1536f, LAMP_HEIGHT);
+        }
         float bulbOffsetX(float scale) {
             return (facesRight ? 1f : -1f) * (LAMP_BASE_X - LAMP_BULB_X) * scale;
         }
     }
-    private static final List<RoadLamp> ROAD_LAMPS = List.of(
+    private static final List<RoadLamp> DEFAULT_ROAD_LAMPS = List.of(
         new RoadLamp(564f, 886f, true, -120f),
         new RoadLamp(1362f, 841f, false, 52f));
+    private List<RoadLamp> roadLamps = DEFAULT_ROAD_LAMPS;
     private OrthographicCamera camera;
     private Viewport viewport;
     private SpriteBatch batch;
@@ -133,6 +138,11 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
 
     @Override public void create() {
         map = new ZuevkaSectorMap(Gdx.files.internal(ZuevkaSectorMap.BASE + "objects.json"));
+        if (!map.layout.lamps().isEmpty()) {
+            roadLamps = map.layout.lamps().stream().map(lamp -> new RoadLamp(
+                lamp.baseX(), lamp.baseImageY(), lamp.flipped(), 0f,
+                lamp.bounds().width, lamp.bounds().height)).toList();
+        }
         for (SceneLayer layer : DEFAULT_YARD_LAYERS) {
             Rectangle bounds = map.layout.has(layer.id()) ? map.layout.get(layer.id()) : new Rectangle(0, 0, 0, 0);
             String image = layer.id().equals("house") ? map.layout.houseImage() : layer.file();
@@ -534,7 +544,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
                 batch.draw(sceneryTextures.get(i), prop.x() - prop.width() / 2f, prop.y(), prop.width(), prop.height());
             }
         }
-        for (RoadLamp lamp : ROAD_LAMPS) drawLamp(lamp, foreground);
+        for (RoadLamp lamp : roadLamps) drawLamp(lamp, foreground);
         GnomeQuest.Bottle bottle = gnomeQuest.target();
         Rectangle porchBottle = map.layout.get("bottle_porch");
         if (bottle == GnomeQuest.Bottle.PORCH && (hero.y() > map.height - porchBottle.y) == foreground) {
@@ -543,9 +553,9 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     }
 
     private void drawRoadLighting() {
-        float scale = LAMP_HEIGHT / streetLamp.getHeight();
         batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE);
-        for (RoadLamp lamp : ROAD_LAMPS) {
+        for (RoadLamp lamp : roadLamps) {
+            float scale = lamp.width() / streetLamp.getWidth();
             float centerX = lamp.x() + lamp.bulbOffsetX(scale);
             float centerY = map.height - lamp.imageY() - lamp.roadOffsetY();
             batch.draw(asphaltLight, centerX - 100f, centerY - 38f, 200f, 76f);
@@ -556,15 +566,16 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private void drawLamp(RoadLamp lamp, boolean foreground) {
         float y = map.height - lamp.imageY();
         if ((hero.y() > y) != foreground) return;
-        float scale = LAMP_HEIGHT / streetLamp.getHeight();
+        float scale = lamp.width() / streetLamp.getWidth();
+        float scaleY = lamp.height() / streetLamp.getHeight();
         float anchor = lamp.facesRight() ? streetLamp.getWidth() - LAMP_BASE_X : LAMP_BASE_X;
         float left = lamp.x() - anchor * scale;
-        float top = y + LAMP_BASE_Y * scale;
-        batch.draw(streetLamp, left, top - LAMP_HEIGHT, streetLamp.getWidth() * scale, LAMP_HEIGHT,
+        float top = y + LAMP_BASE_Y * scaleY;
+        batch.draw(streetLamp, left, top - lamp.height(), lamp.width(), lamp.height(),
             0, 0, streetLamp.getWidth(), streetLamp.getHeight(), lamp.facesRight(), false);
 
         float bulbX = lamp.x() + lamp.bulbOffsetX(scale);
-        float bulbY = top - LAMP_BULB_Y * scale;
+        float bulbY = top - LAMP_BULB_Y * scaleY;
         float glowWidth = 340f * scale;
         float glowHeight = 250f * scale;
         batch.draw(lampGlow, bulbX - glowWidth / 2f, bulbY - glowHeight / 2f, glowWidth, glowHeight);

@@ -48,6 +48,8 @@ final class ZuevkaSectorMap {
         for (JsonValue object : data.get("colliders")) {
             if (!object.getBoolean("enabled", true)) continue;
             String id = object.getString("id");
+            if (layout != null && !layout.lamps().isEmpty()
+                    && (id.equals("lamp_west") || id.equals("lamp_east"))) continue;
             if (usesBarracks() && (id.equals("house") || id.equals("house_roof_projection")
                     || id.equals("porch_roof_projection") || id.equals("porch_railing")
                     || id.equals("east_woodpile"))) continue;
@@ -126,6 +128,19 @@ final class ZuevkaSectorMap {
             }
             colliders.add(new Polygon(base));
             colliderNames.add("barracks_base");
+        }
+        if (layout != null) {
+            int index = 1;
+            for (ZuevkaLayout.Lamp lamp : layout.lamps()) {
+                float x = lamp.baseX(), y = height - lamp.baseImageY();
+                float halfWidth = 28f * lamp.bounds().width / 1024f;
+                float halfHeight = 15f * lamp.bounds().height / 1536f;
+                colliders.add(new Polygon(new float[] {
+                    x - halfWidth, y - halfHeight, x + halfWidth, y - halfHeight,
+                    x + halfWidth, y + halfHeight, x - halfWidth, y + halfHeight
+                }));
+                colliderNames.add("tiled_lamp_" + index++);
+            }
         }
         scenery.sort(java.util.Comparator.comparingDouble(Scenery::y).reversed());
         for (Polygon collider : colliders) colliderBounds.add(collider.getBoundingRectangle());

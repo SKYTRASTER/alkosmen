@@ -30,6 +30,7 @@
  <tileset firstgid="14" source="rocks_and_duck.tsx"/>
  <tileset firstgid="16" source="smoke_animated.tsx"/>
  <tileset firstgid="24" source="wooden_barracks.tsx"/>
+ <tileset firstgid="25" source="street_lamp.tsx"/>
  <imagelayer id="1" name="Фон" locked="1">
   <image source="autumn_empty_yard.png" width="1672" height="941"/>
  </imagelayer>
@@ -38,10 +39,8 @@
   <object id="26" gid="14" x="1272.5" y="422.5" width="178" height="116"/>
  </objectgroup>
  <objectgroup id="5" name="Забор сзади" locked="1" offsetx="-100" offsety="-64">
-  <object id="21" gid="2147483657" x="229.98" y="558.713" width="482.684" height="217.935" rotation="3.18297"/>
   <object id="20" gid="10" x="306.667" y="474" width="836" height="216.333"/>
   <object id="16" gid="2147483657" x="1075.75" y="409.36" width="313.838" height="157.281"/>
-  <object id="27" gid="2147483657" x="366.658" y="596.033" width="482.684" height="217.935" rotation="3.18297"/>
  </objectgroup>
  <objectgroup id="6" name="Дом" locked="1">
   <object id="30" gid="24" x="499.061" y="474.939" width="808.667" height="473.333"/>
@@ -52,6 +51,8 @@
  <objectgroup id="7" name="Забор спереди" locked="1">
   <object id="19" gid="9" x="853.081" y="676.36" width="417.573" height="230.693"/>
   <object id="17" gid="9" x="1138.43" y="607.427" width="418.691" height="228.456"/>
+  <object id="27" gid="2147483657" x="425.658" y="593.033" width="482.684" height="217.935" rotation="3.18297"/>
+  <object id="21" gid="2147483657" x="102.98" y="506.713" width="482.684" height="217.935" rotation="3.18297"/>
  </objectgroup>
  <objectgroup color="#ffcc00" id="3" name="Бутылки" locked="1">
   <object id="8" name="bottle_porch" x="690" y="431.667">

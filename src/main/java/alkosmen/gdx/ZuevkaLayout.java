@@ -15,17 +15,28 @@ final class ZuevkaLayout {
     record PlacedTile(String image, Rectangle bounds, boolean flipped, float rotation, String layer) { }
     private final List<PlacedTile> placedTiles = new ArrayList<>();
     private String houseImage = "house.png";
+    record Lamp(Rectangle bounds, boolean flipped) {
+        float baseX() {
+            return bounds.x + (flipped ? 432f : 592f) * bounds.width / 1024f;
+        }
+        float baseImageY() { return bounds.y + 1517f * bounds.height / 1536f; }
+    }
+    private final List<Lamp> lamps = new ArrayList<>();
 
     ZuevkaLayout(FileHandle file) {
         XmlReader.Element map = new XmlReader().parse(file);
         long fenceGid = -1;
         long barracksGid = -1;
+        long lampGid = -1;
         for (XmlReader.Element tileset : map.getChildrenByName("tileset")) {
             if (tileset.getAttribute("source", "").replace('\\', '/').endsWith("fence_segment.tsx")) {
                 fenceGid = Long.parseLong(tileset.getAttribute("firstgid"));
             }
             if (tileset.getAttribute("source", "").replace('\\', '/').endsWith("wooden_barracks.tsx")) {
                 barracksGid = Long.parseLong(tileset.getAttribute("firstgid"));
+            }
+            if (tileset.getAttribute("source", "").replace('\\', '/').endsWith("street_lamp.tsx")) {
+                lampGid = Long.parseLong(tileset.getAttribute("firstgid"));
             }
         }
         for (XmlReader.Element group : map.getChildrenByName("objectgroup")) {
@@ -44,6 +55,9 @@ final class ZuevkaLayout {
                 if (object.hasAttribute("gid")) {
                     long raw = Long.parseLong(object.getAttribute("gid"));
                     long id = raw & 0x0FFFFFFFL;
+                    if (lampGid >= 0 && id == lampGid) {
+                        lamps.add(new Lamp(bounds, (raw & 0x80000000L) != 0));
+                    }
                     if (barracksGid >= 0 && id == barracksGid) {
                         objects.put("house", bounds);
                         houseImage = "wooden_barracks.png";
@@ -66,6 +80,7 @@ final class ZuevkaLayout {
 
     List<PlacedTile> placedTiles() { return placedTiles; }
     String houseImage() { return houseImage; }
+    List<Lamp> lamps() { return lamps; }
     boolean has(String name) { return objects.containsKey(name); }
 
     List<Rectangle> fenceSegments() {
