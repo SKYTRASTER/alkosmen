@@ -13,21 +13,34 @@ import java.io.File;
 /** Tests authored geometry in image coordinates, without a graphics context. */
 public final class ZuevkaSectorMapTest {
     public static void main(String[] args) throws Exception {
-        ZuevkaSectorMap map = new ZuevkaSectorMap(new FileHandle(
-            "src/main/resources/" + ZuevkaSectorMap.BASE + "objects.json"));
+        FileHandle objects = new FileHandle("src/main/resources/" + ZuevkaSectorMap.BASE + "objects.json");
+        checkTiledSector(new ZuevkaSectorMap(objects));
+        // The original JSON layout includes the removed lamps, flowers and porch.
+        checkOriginalSector(new ZuevkaSectorMap(new JsonReader().parse(objects)));
+        System.out.println("Zuevka sector geometry checks passed");
+    }
+
+    private static void checkTiledSector(ZuevkaSectorMap map) {
         assert map.width == 1672 && map.height == 941;
         assert !map.blocks(AlkosmenPlayer.footprint(map.spawnX, map.spawnY)) : "Blocked spawn";
-        for (int x = 650; x <= 1550; x += 10) {
-            assert !at(map, x, 900) : "Road blocked at " + x;
+        assert !map.layout.collisionShapes().isEmpty();
+        assert at(map, 750, 570) && at(map, 1000, 655) : "Front fence missing";
+        assert !at(map, 890, 600) : "Gate by the mailbox blocked";
+        assert canReach(map, 660, 745, 890, 600) && canReach(map, 890, 600, 1140, 440)
+            : "No route through gate to gnome";
+        assert at(map, 820, 390) : "Barracks base missing";
+        assert at(map, 300, 160) && at(map, 1500, 150) : "Trees or pond missing";
+        assert at(map, 5, 900) : "Map edge missing";
+        for (var prop : map.scenery()) {
+            if (prop.isBin()) assert at(map, prop.x(), map.height - prop.y() - 10) : prop.id();
         }
-        assert !at(map, 750, 570) : "Entrance to courtyard blocked";
-        assert !at(map, 755, 540) : "Yard entrance blocked";
-        assert !at(map, 720, 495) : "Porch steps blocked";
-        assert canReach(map, 660, 745, 720, 495) : "No route from spawn to porch";
-        assert canReach(map, 660, 745, 1140, 440) : "No route from spawn to the garden gnome";
-        assert canReach(map, 800, 590, 1140, 440) : "No route from the yard entrance to the garden gnome";
-        assert canReach(map, 870, 570, 1140, 440, 5f) : "Route from beside the stump has no clearance";
-        assert canReach(map, 1140, 440, 765, 540) : "Quest bottle is unreachable from gnome";
+        for (var lamp : map.layout.lamps()) assert at(map, lamp.baseX(), lamp.baseImageY());
+        for (int x = 650; x <= 1550; x += 10) assert !at(map, x, 900) : "Road blocked at " + x;
+        for (Polygon polygon : map.colliders()) assert convex(polygon.getVertices()) : "Nonconvex obstacle";
+        checkGnomeRoute(map);
+    }
+
+    private static void checkGnomeRoute(ZuevkaSectorMap map) {
         var route = ZuevkaPathfinder.find(map, 660, map.height - 745, 1140, map.height - 440);
         assert !route.isEmpty() : "Click route to gnome is missing";
         var end = route.get(route.size() - 1);
@@ -42,18 +55,23 @@ public final class ZuevkaSectorMapTest {
             }
             routeX = point.x; routeY = point.y;
         }
-        GnomeQuest quest = new GnomeQuest();
-        assert quest.target() == null && !quest.collect(GnomeQuest.Bottle.BINS);
-        quest.talk();
-        assert quest.stage() == GnomeQuest.Stage.MEET && quest.target() == null;
-        quest.accept();
-        assert quest.target() == GnomeQuest.Bottle.PORCH;
-        assert quest.collect(GnomeQuest.Bottle.PORCH) && !quest.collect(GnomeQuest.Bottle.PORCH);
-        assert quest.target() == GnomeQuest.Bottle.BINS;
-        assert quest.collect(GnomeQuest.Bottle.BINS) && !quest.collect(GnomeQuest.Bottle.BINS);
-        assert quest.stage() == GnomeQuest.Stage.RETURN;
-        quest.talk();
-        assert quest.stage() == GnomeQuest.Stage.COMPLETE && quest.target() == null;
+    }
+
+    private static void checkOriginalSector(ZuevkaSectorMap map) throws Exception {
+        assert map.width == 1672 && map.height == 941;
+        assert !map.blocks(AlkosmenPlayer.footprint(map.spawnX, map.spawnY)) : "Blocked spawn";
+        for (int x = 650; x <= 1550; x += 10) {
+            assert !at(map, x, 900) : "Road blocked at " + x;
+        }
+        assert !at(map, 750, 570) : "Entrance to courtyard blocked";
+        assert !at(map, 755, 540) : "Yard entrance blocked";
+        assert !at(map, 720, 495) : "Porch steps blocked";
+        assert canReach(map, 660, 745, 720, 495) : "No route from spawn to porch";
+        assert canReach(map, 660, 745, 1140, 440) : "No route from spawn to the garden gnome";
+        assert canReach(map, 800, 590, 1140, 440) : "No route from the yard entrance to the garden gnome";
+        assert canReach(map, 870, 570, 1140, 440, 5f) : "Route from beside the stump has no clearance";
+        assert canReach(map, 1140, 440, 765, 540) : "Quest bottle is unreachable from gnome";
+        checkGnomeRoute(map);
         assert !at(map, 720, 560) : "Removed entrance bucket still blocks the path";
         assert !at(map, 830, 580) : "Fence post blocks the passage above its base";
         assert canReach(map, 800, 590, 830, 580) : "Cannot pass the fence post from the entrance";
@@ -145,7 +163,6 @@ public final class ZuevkaSectorMapTest {
             }
             assert reachable : "No standing space in interaction range: " + interaction.id();
         }
-        System.out.println("Zuevka sector geometry checks passed");
     }
 
     private static boolean at(ZuevkaSectorMap map, float imageX, float imageY) {

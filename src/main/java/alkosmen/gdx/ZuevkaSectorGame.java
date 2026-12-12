@@ -9,7 +9,7 @@ import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.Cursor;
+import alkosmen.gdx.ZuevkaCursors.Kind;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.g2d.PolygonRegion;
@@ -41,6 +41,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private static final float GNOME_VOICE_RADIUS = 95f;
     private static final float GNOME_REVEAL_RADIUS = 260f;
     private static final float STASH_RADIUS = 65f;
+    private static final float MAIL_RADIUS = 67f;
     private static final float MESSAGE_CLOSE_DISTANCE = 45f;
     private record SceneLayer(String id, String file, float x, float imageY, float width, float height) { }
     private static final List<SceneLayer> DEFAULT_YARD_LAYERS = List.of(
@@ -73,7 +74,13 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private boolean nearGnome;
     private boolean gnomeRevealed;
     private boolean gnomeSelected;
-    private boolean talkWhenNear;
+    private record Approach(float x, float y, float radius, Runnable action) {
+        boolean reached(AlkosmenPlayer hero) {
+            return Vector2.dst2(hero.x(), hero.y(), x, y) <= radius * radius;
+        }
+    }
+    private Approach pending;
+    private static final float BIN_RADIUS = 76f;
     private boolean messageAtGnome;
     private boolean questOfferVisible;
     private final GlyphLayout messageLayout = new GlyphLayout();
@@ -88,8 +95,13 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private final Rectangle dialogueBounds = new Rectangle();
     private final GlyphLayout heroNameLayout = new GlyphLayout();
     private final GlyphLayout gnomeNameLayout = new GlyphLayout();
-    private GnomeQuest.Stage displayedStage;
-    private final GnomeQuest gnomeQuest = new GnomeQuest();
+    private ZuevkaBackpack bag;
+    private GnomeQuest gnomeQuest;
+    private String displayedObjective = "";
+    private float rewardTime;
+    private String rewardText;
+    private final Rectangle bagButton = new Rectangle();
+    private final Rectangle mapButton = new Rectangle();
     private float questMessageTime;
     private float messageX;
     private float messageY;
@@ -123,17 +135,14 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private float cameraOffsetY;
     private ZuevkaSectorMap map;
     private boolean showDebug;
-    private Cursor gameCursor;
-    private Cursor interactCursor;
+    private ZuevkaCursors cursors;
     private boolean hoveringStash;
-    private boolean hoveringQuestObject;
     private Texture letterClosed;
     private Texture letterOpen;
     private Texture mapEnvelope;
     private Texture postcardFront;
     private Texture postcardBack;
     private Texture worldSectorOne;
-    private boolean mapFromMail;
     private int letterStage;
     private float letterAnimation;
     private boolean mailUnread = true;
@@ -141,12 +150,13 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private final Rectangle pageLeft = new Rectangle();
     private final Rectangle pageRight = new Rectangle();
     private final Rectangle letterClose = new Rectangle();
-    private boolean collectWhenNear;
     private List<Vector2> route = List.of();
     private int routeIndex;
 
     @Override public void create() {
         map = new ZuevkaSectorMap(Gdx.files.internal(ZuevkaSectorMap.BASE + "objects.json"));
+        bag = new ZuevkaBackpack(map.scenery());
+        gnomeQuest = new GnomeQuest(bag);
         if (!map.layout.lamps().isEmpty()) {
             roadLamps = map.layout.lamps().stream().map(lamp -> new RoadLamp(
                 lamp.baseX(), lamp.baseImageY(), lamp.flipped(), 0f,
@@ -248,34 +258,11 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         hudFont.getData().setScale(1f);
         acceptLayout.setText(hudFont, "Принять");
         declineLayout.setText(hudFont, "Отказаться");
-        offerTitleLayout.setText(hudFont, "Заначка гнома", new Color(.35f, .20f, .06f, 1f), 0, Align.left, false);
-        offerObjectiveLayout.setText(hudFont, "Цель: найти две бутылки и вернуть гному.",
-            new Color(.35f, .20f, .06f, 1f), 0, Align.left, false);
         bottleSound = Gdx.audio.newSound(Gdx.files.internal("alkosmen/sounds/scratch_bottle.wav"));
         gnomeVoice = Gdx.audio.newSound(Gdx.files.internal("alkosmen/sounds/zuevka/gnome_phrase.ogg"));
         camera = new OrthographicCamera();
         viewport = new FitViewport(VIEW_WIDTH, VIEW_HEIGHT, camera);
-        try {
-            Pixmap cursorImage = new Pixmap(Gdx.files.internal("alkosmen/ui/cursors/cursor_normal.png"));
-            try {
-                gameCursor = Gdx.graphics.newCursor(cursorImage, 3, 3);
-                Gdx.graphics.setCursor(gameCursor);
-            } finally {
-                cursorImage.dispose();
-            }
-        } catch (RuntimeException e) {
-            Gdx.app.error("Zuevka", "Не удалось установить игровой курсор", e);
-        }
-        try {
-            Pixmap cursorImage = new Pixmap(Gdx.files.internal("alkosmen/ui/cursors/cursor_interact.png"));
-            try {
-                interactCursor = Gdx.graphics.newCursor(cursorImage, 3, 3);
-            } finally {
-                cursorImage.dispose();
-            }
-        } catch (RuntimeException e) {
-            Gdx.app.error("Zuevka", "Не удалось установить курсор взаимодействия", e);
-        }
+        cursors = new ZuevkaCursors();
         hero = new AlkosmenPlayer(map.spawnX, map.spawnY);
         hero.setVisibleHeight(90f);
         try {
@@ -299,19 +286,40 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         float stashX = stash == null ? 0f : stash.x;
         float stashY = stash == null ? 0f : map.height - stash.y;
         if (targetBottle == GnomeQuest.Bottle.BINS) {
-            stashHitbox.set(stashX - 4f, stashY - 9f, 30f, 18f);
+            stashHitbox.set(stashX - 11f, stashY - 11f, 37f, 22f);
         } else {
             stashHitbox.set(stashX - 15f, stashY, 30f, 50f);
         }
         boolean overDialogue = questMessageTime > 0f && dialogueBounds.contains(mouse);
-        boolean overStash = !overDialogue && targetBottle != null && stashHitbox.contains(mouse);
-        boolean overQuestObject = overStash || (!overDialogue && isQuestObjectAt(mouse));
+        boolean buttonsVisible = letterStage == 0 && questMessageTime <= 0f;
+        boolean overBag = buttonsVisible && bagButton.contains(mouse);
+        boolean overMap = buttonsVisible && mapButton.contains(mouse);
+        boolean world = letterStage == 0 && !overDialogue && !overBag && !overMap;
+        boolean overStash = world && targetBottle != null && stashHitbox.contains(mouse);
+        Rectangle mailbox = map.layout.has("mailbox") ? map.layout.get("mailbox") : null;
+        float mailX = mailbox == null ? 0f : mailbox.x + mailbox.width / 2f;
+        float mailY = mailbox == null ? 0f : map.height - mailbox.y - mailbox.height;
+        boolean overMailbox = world && mailbox != null && (mailbox.contains(mouse.x, map.height - mouse.y)
+            || (mailUnread && Math.abs(mouse.x - mailX) <= 14f && Math.abs(mouse.y - mailY - 19f) <= 10f));
+        boolean overDoor = world && map.entrance != null && map.door.contains(mouse);
+        boolean overGnome = world && Math.abs(mouse.x - GNOME_X) <= 35f
+            && mouse.y >= map.height - 460f && mouse.y <= map.height - 350f;
+        overGnome |= world && gnomeRevealed && gnomeQuest.stage() != GnomeQuest.Stage.COMPLETE
+            && Math.abs(mouse.x - GNOME_X) <= 18f && Math.abs(mouse.y - (map.height - 305f)) <= 25f;
+        var bin = world && !overStash ? sceneryAt(mouse) : null;
+        if (bin != null && !bin.isBin()) bin = null;
         hoveringStash = overStash;
-        if (overQuestObject != hoveringQuestObject) {
-            hoveringQuestObject = overQuestObject;
-            if (overQuestObject && interactCursor != null) Gdx.graphics.setCursor(interactCursor);
-            else if (gameCursor != null) Gdx.graphics.setCursor(gameCursor);
+        Kind cursor = Kind.NORMAL;
+        if (overDoor) cursor = Kind.DOOR;
+        else if (overGnome && gnomeQuest.offersQuest()) cursor = Kind.QUEST_NEW;
+        else if (overGnome && gnomeQuest.readyToReturn()) cursor = Kind.QUEST_TURNIN;
+        else if (overGnome || overMailbox || overStash || bin != null || overBag || overMap
+            || (overDialogue && questOfferVisible && (acceptButton.contains(mouse) || declineButton.contains(mouse)))) {
+            cursor = Kind.INTERACT;
         }
+        cursors.show(cursor);
+        boolean click = Gdx.input.isButtonJustPressed(Input.Buttons.LEFT);
+        if (letterStage == 0) rewardTime = Math.max(0f, rewardTime - delta);
         float panSpeed = 450f * delta;
         if (letterStage == 0 && Gdx.input.isKeyPressed(Input.Keys.A)) cameraOffsetX -= panSpeed;
         if (letterStage == 0 && Gdx.input.isKeyPressed(Input.Keys.D)) cameraOffsetX += panSpeed;
@@ -319,79 +327,67 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         if (letterStage == 0 && Gdx.input.isKeyPressed(Input.Keys.S)) cameraOffsetY -= panSpeed;
         boolean keyboard = Gdx.input.isKeyPressed(Input.Keys.UP) || Gdx.input.isKeyPressed(Input.Keys.DOWN)
             || Gdx.input.isKeyPressed(Input.Keys.LEFT) || Gdx.input.isKeyPressed(Input.Keys.RIGHT);
-        if (Gdx.input.isKeyJustPressed(Input.Keys.I)) { letterStage = letterStage == 4 ? 0 : 4; route = List.of(); }
-        if (Gdx.input.isKeyJustPressed(Input.Keys.M)) {
-            if (mapUnlocked) { letterStage = letterStage == 5 ? 0 : 5; mapFromMail = false; route = List.of(); }
-            else { showMessage("Алкосмен: Карты пока нет. Надо проверить почту.", 4f, false); }
-        }
-        if (letterStage > 0) {
+        boolean toggleBag = Gdx.input.isKeyJustPressed(Input.Keys.I) || (click && overBag);
+        boolean toggleMap = Gdx.input.isKeyJustPressed(Input.Keys.M) || (click && overMap);
+        if (toggleBag || toggleMap) {
+            stopWalking();
             keyboard = false;
-            route = List.of();
+            if (toggleBag) letterStage = letterStage == 4 ? 0 : 4;
+            else if (mapUnlocked) letterStage = letterStage == 5 ? 0 : 5;
+            else showMessage("Алкосмен: Карты пока нет. Надо проверить почту.", 4f, false);
+        } else if (letterStage > 0) {
+            keyboard = false;
+            stopWalking();
             if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) letterStage = 0;
-            else if (Gdx.input.isButtonJustPressed(Input.Buttons.LEFT) && letterClose.contains(mouse)
-                    && letterStage != 2) letterStage = 0;
+            else if (click && letterClose.contains(mouse)) letterStage = 0;
             else if ((letterStage == 1 || letterStage == 3) && (Gdx.input.isKeyJustPressed(Input.Keys.RIGHT)
-                    || (Gdx.input.isButtonJustPressed(Input.Buttons.LEFT) && pageRight.contains(mouse)))) {
+                    || (click && pageRight.contains(mouse)))) {
                 letterStage = letterStage == 1 ? 3 : 6;
             } else if ((letterStage == 2 || letterStage == 3 || letterStage == 6 || letterStage == 7)
                     && (Gdx.input.isKeyJustPressed(Input.Keys.LEFT)
-                    || (Gdx.input.isButtonJustPressed(Input.Buttons.LEFT) && pageLeft.contains(mouse)))) {
+                    || (click && pageLeft.contains(mouse)))) {
                 if (letterStage == 7) letterStage = 6;
                 else if (letterStage == 6) letterStage = 3;
                 else letterStage = 1;
-            } else if (Gdx.input.isButtonJustPressed(Input.Buttons.LEFT) && letterStage == 1) {
+            } else if (click && letterStage == 1) {
                 letterStage = 2; letterAnimation = 0f;
-            } else if (Gdx.input.isButtonJustPressed(Input.Buttons.LEFT) && letterStage == 3) {
-                letterStage = 5; mapUnlocked = true; mapFromMail = true;
-            } else if (Gdx.input.isButtonJustPressed(Input.Buttons.LEFT) && letterStage == 6) {
+            } else if (click && letterStage == 3) {
+                letterStage = 5; mapUnlocked = true;
+            } else if (click && letterStage == 6) {
                 letterStage = 7;
             }
         } else if (keyboard) {
-            route = List.of();
-            talkWhenNear = false;
-            collectWhenNear = false;
-        } else if (Gdx.input.isButtonJustPressed(Input.Buttons.LEFT) && overDialogue) {
+            gnomeSelected = false;
+            stopWalking();
+        } else if (click && overDialogue) {
             if (questOfferVisible && acceptButton.contains(mouse)) {
                 gnomeQuest.accept();
-                questOfferVisible = false;
-                showMessage("Гном-пиздабол: Первая бутылка у крыльца!", 8f, true);
-            } else if (questOfferVisible && declineButton.contains(mouse)) {
+                talkToGnome();
+            } else if (!questOfferVisible || declineButton.contains(mouse)) {
                 questOfferVisible = false;
                 questMessageTime = 0f;
             }
-        } else if (Gdx.input.isButtonJustPressed(Input.Buttons.LEFT) && overQuestObject && !overStash) {
-            route = List.of();
-            routeIndex = 0;
-            talkWhenNear = false;
-            collectWhenNear = false;
-            questMessageTime = 0f;
-            letterStage = 1;
-            mailUnread = false;
-            letterAnimation = 0f;
-        } else if (Gdx.input.isButtonJustPressed(Input.Buttons.LEFT)) {
-            Vector2 clicked = mouse;
-            if (clicked.x >= 0f && clicked.x <= map.width && clicked.y >= 0f && clicked.y <= map.height) {
-                gnomeSelected = !overStash && clicked.x >= GNOME_X - 35f && clicked.x <= GNOME_X + 35f
-                    && clicked.y >= map.height - 460f && clicked.y <= map.height - 350f;
-                talkWhenNear = gnomeSelected;
-                collectWhenNear = overStash;
-                float targetX = gnomeSelected ? 1140f : overStash ? stashX : clicked.x;
-                float targetY = gnomeSelected ? map.height - 440f : overStash ? stashY : clicked.y;
-                if (overStash && targetBottle == GnomeQuest.Bottle.BINS) {
-                    targetX -= 24f;
-                    targetY -= 12f;
-                }
-                if (!gnomeSelected && !overStash) {
-                    var bin = sceneryAt(clicked);
-                    if (bin != null) {
-                        targetX = bin.x();
-                        targetY = bin.y() - AlkosmenPlayer.BODY_HEIGHT / 2f - 10f;
-                    }
-                }
-                boolean canInteractHere = (gnomeSelected && nearGnome) || (overStash &&
-                    Vector2.dst2(hero.x(), hero.y(), stashX, stashY) <= STASH_RADIUS * STASH_RADIUS);
-                route = canInteractHere ? List.of() : ZuevkaPathfinder.find(map, hero.x(), hero.y(), targetX, targetY);
-                routeIndex = 0;
+        } else if (click
+                && mouse.x >= 0f && mouse.x <= map.width && mouse.y >= 0f && mouse.y <= map.height) {
+            gnomeSelected = overGnome;
+            if (overMailbox) {
+                walkTo(mailX, mailY, new Approach(mailX, mailY, MAIL_RADIUS, this::openMailbox));
+            } else if (overGnome) {
+                walkTo(1140f, map.height - 440f,
+                    new Approach(GNOME_X, map.height - GNOME_IMAGE_Y, GNOME_VOICE_RADIUS, this::talkToGnome));
+            } else if (overStash) {
+                boolean lying = targetBottle == GnomeQuest.Bottle.BINS;
+                walkTo(stashX - (lying ? 24f : 0f), stashY - (lying ? 12f : 0f),
+                    new Approach(stashX, stashY, STASH_RADIUS, () -> collectStash(targetBottle)));
+            } else if (overDoor) {
+                var door = map.entrance;
+                walkTo(door.x(), door.y(), new Approach(door.x(), door.y(), door.radius(), this::tryDoor));
+            } else if (bin != null) {
+                var selected = bin;
+                walkTo(bin.x(), bin.y() - AlkosmenPlayer.BODY_HEIGHT / 2f - 10f,
+                    new Approach(bin.x(), bin.y(), BIN_RADIUS, () -> searchBin(selected)));
+            } else {
+                walkTo(mouse.x, mouse.y, null);
             }
         }
         float previousX = hero.x(), previousY = hero.y();
@@ -416,20 +412,14 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         }
         boolean isNearGnome = gnomeDx * gnomeDx + gnomeDy * gnomeDy
             <= GNOME_VOICE_RADIUS * GNOME_VOICE_RADIUS;
-        if (talkWhenNear && isNearGnome) {
-            talkToGnome();
-            talkWhenNear = false;
-            route = List.of();
-        } else if (talkWhenNear && routeIndex >= route.size()) {
-            talkWhenNear = false;
-        }
         if (isNearGnome && !nearGnome) gnomeVoice.play();
         nearGnome = isNearGnome;
-        boolean nearStash = targetBottle != null && Vector2.dst2(hero.x(), hero.y(), stashX, stashY) <= STASH_RADIUS * STASH_RADIUS;
-        if (collectWhenNear && nearStash) {
-            collectStash(targetBottle);
-        } else if (collectWhenNear && routeIndex >= route.size()) {
-            collectWhenNear = false;
+        if (pending != null && pending.reached(hero)) {
+            Runnable action = pending.action();
+            stopWalking();
+            action.run();
+        } else if (routeIndex >= route.size()) {
+            pending = null;
         }
         if (stepSound != null) {
             if (hero.x() != previousX || hero.y() != previousY) {
@@ -441,26 +431,6 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             } else if (stepTimer > 0f) {
                 stepSound.stop();
                 stepTimer = 0f;
-            }
-        }
-        if (Gdx.input.isKeyJustPressed(Input.Keys.E)) {
-            if (isNearGnome) {
-                gnomeSelected = true;
-                talkToGnome();
-            } else if (nearStash) {
-                collectStash(targetBottle);
-            } else {
-                ZuevkaSectorMap.SceneBottle bottle = map.collectNearestBottle(hero.x(), hero.y());
-                if (bottle != null) {
-                    bottleSound.play();
-                } else {
-                    for (ZuevkaSectorMap.Interaction object : map.interactions()) {
-                        if (object.inRange(hero.x(), hero.y())) {
-                            Gdx.app.log("Zuevka", "Точка " + object.id() + " (" + object.type() + "): пока заглушка");
-                            break;
-                        }
-                    }
-                }
             }
         }
         follow();
@@ -479,6 +449,9 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         }
         drawTmxObjects();
         batch.end();
+        if (gnomeQuest.target() == GnomeQuest.Bottle.BINS && targetBottle == gnomeQuest.target()) {
+            drawBottleGlint(stashX, stashY);
+        }
         if (hoveringStash && targetBottle != null && targetBottle == gnomeQuest.target()) {
             shapes.setProjectionMatrix(camera.combined);
             shapes.begin(ShapeRenderer.ShapeType.Line);
@@ -492,6 +465,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         drawMailMarker();
         if (showDebug) drawDebug(mouse);
         drawQuestHud();
+        if (letterStage == 0 && questMessageTime <= 0f) drawControls(overBag, overMap);
         drawQuestMessage();
         if (letterStage > 0) drawLetter();
     }
@@ -513,7 +487,11 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             camera.position.y - viewport.getWorldHeight() / 2f,
             viewport.getWorldWidth(), viewport.getWorldHeight());
         shapes.setColor(.22f, .12f, .07f, 1f);
-        if (letterStage == 4) shapes.rect(x, y, width, height);
+        if (letterStage == 4) {
+            shapes.end();
+            BackpackView.draw(shapes, batch, hudFont, stashBottle, gnomePortrait, bag, gnomeQuest, x, y, width, height);
+            return;
+        }
         float aspect = (float) worldSectorOne.getWidth() / worldSectorOne.getHeight();
         float gridWidth = Math.min(width - 18f, (height - 18f) * aspect);
         float gridHeight = gridWidth / aspect;
@@ -524,11 +502,6 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         if (letterStage == 5) {
             shapes.setColor(Color.WHITE);
             shapes.rect(gridX, gridY, gridWidth, gridHeight);
-        }
-        if (letterStage == 4) {
-            shapes.setColor(.57f, .47f, .32f, 1f);
-            for (int row = 0; row < 4; row++) for (int col = 0; col < 6; col++)
-                shapes.rect(x + 75f + col * 86f, y + 70f + row * 65f, 68f, 52f);
         }
         shapes.end();
         batch.setProjectionMatrix(camera.combined);
@@ -551,8 +524,6 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             hudFont.draw(batch, "Кому: Алкосмену", x + width * .68f, camera.position.y - width * .02f);
             hudFont.setColor(Color.WHITE);
         }
-        if (letterStage == 4) hudFont.draw(batch, "Рюкзак", x + 75f, y + height - 30f);
-        if (letterStage != 2 && letterStage != 5) hudFont.draw(batch, "Esc — закрыть", x + 15f, y - 8f);
         batch.end();
         shapes.begin(ShapeRenderer.ShapeType.Filled);
         if (letterStage == 5) {
@@ -564,7 +535,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             shapes.circle(playerX, playerY, 4f, 20);
         }
         shapes.setColor(.16f, .09f, .05f, .95f);
-        if (letterStage != 2) shapes.rect(letterClose.x, letterClose.y, letterClose.width, letterClose.height);
+        shapes.rect(letterClose.x, letterClose.y, letterClose.width, letterClose.height);
         if (letterStage == 2 || letterStage == 3 || letterStage == 6 || letterStage == 7) shapes.rect(pageLeft.x, pageLeft.y, pageLeft.width, pageLeft.height);
         if (letterStage == 1 || letterStage == 3) shapes.rect(pageRight.x, pageRight.y, pageRight.width, pageRight.height);
         shapes.end();
@@ -579,10 +550,8 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             shapes.line(gridX, gridY + cellHeight * 2f, gridX + gridWidth, gridY + cellHeight * 2f);
             shapes.setColor(1f, .92f, .72f, 1f);
         }
-        if (letterStage != 2) {
-            shapes.line(letterClose.x + 10f, letterClose.y + 10f, letterClose.x + 26f, letterClose.y + 26f);
-            shapes.line(letterClose.x + 10f, letterClose.y + 26f, letterClose.x + 26f, letterClose.y + 10f);
-        }
+        shapes.line(letterClose.x + 10f, letterClose.y + 10f, letterClose.x + 26f, letterClose.y + 26f);
+        shapes.line(letterClose.x + 10f, letterClose.y + 26f, letterClose.x + 26f, letterClose.y + 10f);
         if (letterStage == 2 || letterStage == 3 || letterStage == 6 || letterStage == 7) {
             shapes.line(pageLeft.x + 29f, pageLeft.y + 41f, pageLeft.x + 14f, pageLeft.y + 28f);
             shapes.line(pageLeft.x + 14f, pageLeft.y + 28f, pageLeft.x + 29f, pageLeft.y + 15f);
@@ -614,14 +583,12 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         }
     }
 
-    private boolean isQuestObjectAt(Vector2 point) {
-        for (var tile : map.layout.sceneTiles()) {
-            if (tile.quest().isEmpty()) continue;
-            Rectangle b = tile.bounds();
-            if (point.x >= b.x && point.x <= b.x + b.width
-                    && point.y >= map.height - b.y - b.height && point.y <= map.height - b.y) return true;
-        }
-        return false;
+    private void openMailbox() {
+        questOfferVisible = false;
+        questMessageTime = 0f;
+        letterStage = 1;
+        mailUnread = false;
+        letterAnimation = 0f;
     }
 
     private void drawTmxObjects() {
@@ -806,19 +773,52 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         }
     }
 
+    private void walkTo(float x, float y, Approach action) {
+        pending = action;
+        routeIndex = 0;
+        route = action != null && action.reached(hero) ? List.of()
+            : ZuevkaPathfinder.find(map, hero.x(), hero.y(), x, y);
+    }
+
+    private void stopWalking() {
+        pending = null;
+        routeIndex = 0;
+        route = List.of();
+    }
+
+    private void tryDoor() {
+        showMessage("Алкосмен: Закрыто. Нужен ключ.", 3f, false);
+    }
+
+    private void searchBin(ZuevkaSectorMap.Scenery bin) {
+        showMessage("Алкосмен: " + bag.search(bin.id()), 4f, false);
+    }
+
     private void collectStash(GnomeQuest.Bottle bottle) {
         if (!gnomeQuest.collect(bottle)) return;
         bottleSound.play();
         showMessage(bottle == GnomeQuest.Bottle.PORCH
             ? "Алкосмен: Одна есть. Теперь к бакам."
-            : "Алкосмен: Вот и последняя. Пора к гному.", 5f, false);
-        collectWhenNear = false;
-        route = List.of();
+            : "Алкосмен: Вот и последняя. Пора к гному.", 4f, false);
     }
 
     private void talkToGnome() {
-        showMessage(gnomeQuest.talk(), 8f, true);
-        questOfferVisible = gnomeQuest.stage() == GnomeQuest.Stage.MEET;
+        boolean offer = gnomeQuest.offersQuest();
+        boolean handingIn = gnomeQuest.readyToReturn();
+        int before = bag.rubles();
+        showMessage(gnomeQuest.talk(), 7f, true);
+        questOfferVisible = offer;
+        if (offer) {
+            Color ink = new Color(.35f, .20f, .06f, 1f);
+            offerTitleLayout.setText(hudFont, gnomeQuest.offerTitle(), ink, 0, Align.left, false);
+            offerObjectiveLayout.setText(hudFont, gnomeQuest.offerObjective(), ink, 0, Align.left, false);
+        }
+        if (handingIn) {
+            rewardText = "Задание выполнено!  +" + (bag.rubles() - before) + " руб.    Гном — " + gnomeQuest.reputation();
+            rewardTime = 4f;
+        } else {
+            rewardTime = 0f;
+        }
     }
 
     private void showMessage(String text, float duration, boolean atGnome) {
@@ -919,10 +919,53 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         }
     }
 
+    private void drawBottleGlint(float x, float y) {
+        float pulse = Math.max(0f, MathUtils.cos(smokeTime * 3.4f));
+        float size = 3f + 6f * pulse * pulse;
+        shapes.setProjectionMatrix(camera.combined);
+        shapes.begin(ShapeRenderer.ShapeType.Filled);
+        shapes.setColor(1f, .79f, .28f, 1f);
+        shapes.rect(x - 1, y - size, 2, size * 2);
+        shapes.rect(x - size, y - 1, size * 2, 2);
+        shapes.setColor(Color.WHITE);
+        shapes.rect(x - 2, y - 2, 4, 4);
+        shapes.end();
+    }
+
+    private void drawControls(boolean overBag, boolean overMap) {
+        float x = camera.position.x - VIEW_WIDTH / 2f + 12f;
+        float y = camera.position.y - VIEW_HEIGHT / 2f + 12f;
+        bagButton.set(x, y, 98f, 35f);
+        mapButton.set(x + 105f, y, 87f, 35f);
+        shapes.setProjectionMatrix(camera.combined);
+        shapes.begin(ShapeRenderer.ShapeType.Filled);
+        drawButton(bagButton, overBag);
+        drawButton(mapButton, overMap);
+        shapes.end();
+        batch.begin();
+        hudFont.getData().setScale(.82f);
+        hudFont.setColor(1f, .91f, .72f, 1f);
+        hudFont.draw(batch, "Рюкзак", bagButton.x + 15f, y + 25f);
+        hudFont.draw(batch, "Карта", mapButton.x + 15f, y + 25f);
+        hudFont.setColor(Color.WHITE);
+        hudFont.getData().setScale(1f);
+        batch.end();
+    }
+
+    private void drawButton(Rectangle bounds, boolean hovered) {
+        shapes.setColor(hovered ? Color.GOLD : Color.TAN);
+        shapes.rect(bounds.x, bounds.y, bounds.width, bounds.height);
+        if (hovered) shapes.setColor(.40f, .24f, .10f, 1f);
+        else shapes.setColor(.17f, .10f, .06f, 1f);
+        shapes.rect(bounds.x + 1, bounds.y + 1, bounds.width - 2, bounds.height - 2);
+    }
+
     private void drawQuestHud() {
-        if (displayedStage != gnomeQuest.stage()) {
-            displayedStage = gnomeQuest.stage();
-            objectiveLayout.setText(hudFont, "Заначка: " + gnomeQuest.objective(), Color.WHITE, 0, Align.left, false);
+        String objective = rewardTime > 0f ? rewardText : gnomeQuest.objective();
+        if (objective.isEmpty()) return;
+        if (!displayedObjective.equals(objective)) {
+            displayedObjective = objective;
+            objectiveLayout.setText(hudFont, objective, rewardTime > 0f ? Color.GOLD : Color.WHITE, 0, Align.left, false);
         }
         float left = camera.position.x - viewport.getWorldWidth() / 2f + 18f;
         float top = camera.position.y + viewport.getWorldHeight() / 2f - 18f;
@@ -967,15 +1010,13 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         shapes.setProjectionMatrix(camera.combined);
         shapes.identity();
         shapes.translate(x, y, 0f);
-        float markerScale = stage == GnomeQuest.Stage.MEET ? .7f : .49f;
+        float markerScale = gnomeQuest.offersQuest() ? .7f : .49f;
         shapes.scale(markerScale, markerScale, 1f);
         shapes.begin(ShapeRenderer.ShapeType.Filled);
-        switch (stage) {
-            case SEARCH, SEARCH_BINS -> shapes.setColor(.76f, .79f, .84f, 1f);
-            case MEET, RETURN -> shapes.setColor(Color.YELLOW);
-        }
+        if (gnomeQuest.offersQuest() || gnomeQuest.readyToReturn()) shapes.setColor(Color.YELLOW);
+        else shapes.setColor(.76f, .79f, .84f, 1f);
         shapes.circle(0f, 5f, 5f, 24);
-        if (stage == GnomeQuest.Stage.MEET) {
+        if (gnomeQuest.offersQuest()) {
             shapes.ellipse(-5f, 18f, 10f, 12f, 24);
             shapes.triangle(-5f, 24f, 5f, 24f, 9f, 53f);
             shapes.triangle(-5f, 24f, 9f, 53f, -9f, 53f);
@@ -1163,10 +1204,13 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private void follow() {
         float halfWidth = viewport.getWorldWidth() / 2f;
         float halfHeight = viewport.getWorldHeight() / 2f;
-        float x = MathUtils.clamp(hero.x() + cameraOffsetX, halfWidth, map.width - halfWidth);
-        float y = MathUtils.clamp(hero.y() + cameraOffsetY, halfHeight, map.height - halfHeight);
-        cameraOffsetX = x - hero.x();
-        cameraOffsetY = y - hero.y();
+        // Отдельно ограничиваем слежение и сдвиг WASD. У края карты сдвиг не накапливается.
+        float baseX = MathUtils.clamp(hero.x(), halfWidth, map.width - halfWidth);
+        float baseY = MathUtils.clamp(hero.y(), halfHeight, map.height - halfHeight);
+        float x = MathUtils.clamp(baseX + cameraOffsetX, halfWidth, map.width - halfWidth);
+        float y = MathUtils.clamp(baseY + cameraOffsetY, halfHeight, map.height - halfHeight);
+        cameraOffsetX = x - baseX;
+        cameraOffsetY = y - baseY;
         camera.position.set(x, y, 0f);
     }
 
@@ -1176,11 +1220,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     }
 
     @Override public void dispose() {
-        if (gameCursor != null) {
-            Gdx.graphics.setSystemCursor(Cursor.SystemCursor.Arrow);
-            gameCursor.dispose();
-        }
-        if (interactCursor != null) interactCursor.dispose();
+        if (cursors != null) cursors.dispose();
         if (gnomeVoice != null) gnomeVoice.dispose();
         if (stepSound != null) stepSound.dispose();
         if (hero != null) hero.dispose();

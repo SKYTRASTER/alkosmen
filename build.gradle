@@ -201,6 +201,16 @@ tasks.register('runZuevkaSector', JavaExec) {
     workingDir = projectDir
 }
 
+tasks.register('verifyGnomeQuest', JavaExec) {
+    group = 'verification'
+    description = 'Checks both gnome quests, bin loot, door access and rewards without graphics.'
+    dependsOn tasks.testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'alkosmen.gdx.GnomeQuestTest'
+    workingDir = projectDir
+    enableAssertions = true
+}
+
 tasks.register('verifyZuevkaSector', JavaExec) {
     group = 'verification'
     dependsOn tasks.testClasses
@@ -211,5 +221,5 @@ tasks.register('verifyZuevkaSector', JavaExec) {
 }
 
 tasks.named('check') {
-    dependsOn tasks.named('verifyZuevkaSector')
+    dependsOn tasks.named('verifyGnomeQuest'), tasks.named('verifyZuevkaSector')
 }

@@ -19,6 +19,8 @@ final class ZuevkaSectorMap {
     final float spawnX;
     final float spawnY;
     final ZuevkaLayout layout;
+    final Rectangle door = new Rectangle();
+    final Interaction entrance;
     private final List<Polygon> colliders = new ArrayList<>();
     private final List<Rectangle> colliderBounds = new ArrayList<>();
     private final List<String> colliderNames = new ArrayList<>();
@@ -45,9 +47,15 @@ final class ZuevkaSectorMap {
         height = data.getFloat("height");
         spawnX = data.get("spawn").getFloat(0);
         spawnY = height - data.get("spawn").getFloat(1);
+        boolean tiledCollisions = layout != null && !layout.collisionShapes().isEmpty();
         for (JsonValue object : data.get("colliders")) {
             if (!object.getBoolean("enabled", true)) continue;
             String id = object.getString("id");
+            // В Tiled нарисованы ограды двора. Препятствия на самом фоне остаются в JSON.
+            if (tiledCollisions && !switch (id) {
+                case "northwest_trees", "southwest_trees", "pond_and_rocks", "blue_house" -> true;
+                default -> false;
+            }) continue;
             if (layout != null
                     && (id.equals("lamp_west") || id.equals("lamp_east"))) continue;
             if (usesBarracks() && (id.equals("house") || id.equals("house_roof_projection")
@@ -86,7 +94,7 @@ final class ZuevkaSectorMap {
                 }
                 Polygon basePolygon = new Polygon(vertices);
                 colliders.add(basePolygon);
-                scenery.add(new Scenery(object.getString("image"), x, y, width, spriteHeight, basePolygon));
+                scenery.add(new Scenery(id, object.getString("image"), x, y, width, spriteHeight, basePolygon));
                 colliderNames.add(id);
             }
         }
@@ -102,12 +110,15 @@ final class ZuevkaSectorMap {
                     x - bounds.width * .38f, y + bounds.height * .20f
                 };
                 Polygon polygon = new Polygon(base);
-                colliders.add(polygon);
-                colliderNames.add("fence_segment_" + segmentNumber++);
-                scenery.add(new Scenery("fence_segment.png", x, y, bounds.width, bounds.height, polygon));
+                String id = "fence_segment_" + segmentNumber++;
+                if (!tiledCollisions) {
+                    colliders.add(polygon);
+                    colliderNames.add(id);
+                }
+                scenery.add(new Scenery(id, "fence_segment.png", x, y, bounds.width, bounds.height, polygon));
             }
         }
-        if (layout != null) {
+        if (layout != null && !tiledCollisions) {
             int number = 1;
             for (ZuevkaLayout.PlacedTile tile : layout.placedTiles()) {
                 if (!tile.layer().startsWith("Забор")) continue;
@@ -144,9 +155,7 @@ final class ZuevkaSectorMap {
             }
         }
         scenery.sort(java.util.Comparator.comparingDouble(Scenery::y).reversed());
-        if (layout != null && !layout.collisionShapes().isEmpty()) {
-            colliders.clear();
-            colliderNames.clear();
+        if (tiledCollisions) {
             com.badlogic.gdx.math.EarClippingTriangulator triangulator = new com.badlogic.gdx.math.EarClippingTriangulator();
             int index = 1;
             for (float[] source : layout.collisionShapes()) {
@@ -167,11 +176,24 @@ final class ZuevkaSectorMap {
             }
         }
         for (Polygon collider : colliders) colliderBounds.add(collider.getBoundingRectangle());
+        // Координаты двери на спрайте барака, включая ступеньки.
+        if (usesBarracks()) {
+            Rectangle house = layout.get("house");
+            door.set(house.x + house.width * .59f, height - house.y - house.height * .92f,
+                house.width * .085f, house.height * .23f);
+        }
+        Interaction home = null;
         for (JsonValue object : data.get("interactions")) {
             JsonValue point = object.get("point");
-            interactions.add(new Interaction(object.getString("id"), object.getString("type"),
-                point.getFloat(0), height - point.getFloat(1), object.getFloat("radius")));
+            Interaction action = new Interaction(object.getString("id"), object.getString("type"),
+                point.getFloat(0), height - point.getFloat(1), object.getFloat("radius"));
+            if (action.id().equals("home_door") && door.width > 0f) {
+                home = new Interaction(action.id(), action.type(), door.x + door.width / 2f, door.y - 25f, 65f);
+                action = home;
+            }
+            interactions.add(action);
         }
+        entrance = home;
         for (JsonValue object : data.get("occluders")) {
             if (layout != null) break;
             if (!object.getBoolean("enabled", true)) continue;
@@ -370,7 +392,9 @@ final class ZuevkaSectorMap {
         return Collections.unmodifiableList(scenery);
     }
 
-    record Scenery(String image, float x, float y, float width, float height, Polygon base) {
+    record Scenery(String id, String image, float x, float y, float width, float height, Polygon base) {
+        boolean isBin() { return id.startsWith("bin_"); }
+
         boolean inFrontOf(float footX, float footY) {
             Rectangle bounds = base.getBoundingRectangle();
             float column = Math.max(bounds.x, Math.min(footX, bounds.x + bounds.width));
