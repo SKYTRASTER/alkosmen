@@ -2,6 +2,8 @@ package alkosmen.gdx;
 
 import com.badlogic.gdx.files.FileHandle;
 import java.util.List;
+import alkosmen.gdx.GnomeQuest.Job;
+import alkosmen.gdx.GnomeQuest.Spot;
 
 public final class GnomeQuestTest {
     public static void main(String[] args) {
@@ -15,6 +17,12 @@ public final class GnomeQuestTest {
         for (var bin : bins) {
             var path = ZuevkaPathfinder.find(map, map.spawnX, map.spawnY, bin.x(), bin.y() - 23);
             assert !path.isEmpty() && path.getLast().dst(bin.x(), bin.y()) <= 76 : bin.id();
+        }
+        var landmarks = new GnomeLandmarks(map);
+        assert landmarks.all().size() == Spot.values().length;
+        for (var point : landmarks.all()) {
+            var path = ZuevkaPathfinder.find(map, map.spawnX, map.spawnY, point.x(), point.y());
+            assert !path.isEmpty() && path.getLast().dst(point.x(), point.y()) <= point.radius() : point.spot();
         }
         play(bins, false);
         play(bins, true);
@@ -30,16 +38,16 @@ public final class GnomeQuestTest {
         assert quest.target() == null && !quest.collect(GnomeQuest.Bottle.BINS);
         if (early) loot(bag, bins);
         quest.talk();
-        assert quest.stage() == GnomeQuest.Stage.MEET && quest.target() == null;
+        assert quest.job() == Job.STASH && quest.offersQuest() && quest.target() == null;
         quest.accept();
         assert quest.target() == GnomeQuest.Bottle.PORCH;
         assert !quest.collect(GnomeQuest.Bottle.BINS);
         assert quest.collect(GnomeQuest.Bottle.PORCH) && !quest.collect(GnomeQuest.Bottle.PORCH);
         assert bag.bottles() == 1 && quest.target() == GnomeQuest.Bottle.BINS;
         assert quest.collect(GnomeQuest.Bottle.BINS) && !quest.collect(GnomeQuest.Bottle.BINS);
-        assert quest.stage() == GnomeQuest.Stage.RETURN && bag.bottles() == 2;
+        assert quest.readyToReturn() && bag.bottles() == 2;
         quest.talk();
-        assert quest.stage() == GnomeQuest.Stage.KEY_OFFER && quest.target() == null;
+        assert quest.job() == Job.BINS && quest.offersQuest() && quest.target() == null;
         assert bag.bottles() == 0 && quest.reputation().equals("Свой");
         assert quest.objective().isEmpty();
         quest.talk();
@@ -51,19 +59,74 @@ public final class GnomeQuestTest {
             assert !quest.readyToReturn() && bag.rubles() == 50;
             loot(bag, bins);
         }
-        assert bag.empties() == empties && bag.hasMailKey() && quest.readyToReturn();
+        assert bag.empties() == empties && !bag.hasHouseKey() && quest.readyToReturn();
         assert bag.rubles() == 50 + coins;
         quest.talk();
-        assert quest.stage() == GnomeQuest.Stage.COMPLETE && !bag.hasMailKey();
         assert quest.reputation().equals("Кореш") && quest.objective().isEmpty();
         assert bag.rubles() == 80 + coins;
+
+        accept(quest, Job.ADDRESS);
+        assert quest.inspect(Spot.NUMBER) != null && quest.inspect(Spot.NUMBER) == null;
+        quest.talk();
+        assert !quest.readyToReturn() && bag.rubles() == 80 + coins;
+        assert quest.inspect(Spot.SIGN) != null;
+        handIn(quest, bag, 20);
+
+        accept(quest, Job.CALL);
+        for (int i = 0; i < 3; i++) {
+            assert !quest.readyToReturn() && quest.inspect(Spot.MANHOLE) != null;
+        }
+        assert quest.inspect(Spot.MANHOLE) == null;
+        handIn(quest, bag, 25);
+
+        accept(quest, Job.DRUMS);
+        if (bins.size() == 3) {
+            quest.useBin("bin_west");
+            quest.useBin("bin_middle");
+            assert !quest.readyToReturn();
+            quest.useBin("bin_west");
+            quest.useBin("bin_east");
+            quest.useBin("bin_middle");
+        } else quest.useBin(bins.getFirst().id());
+        handIn(quest, bag, 35);
+
+        accept(quest, Job.FLAG);
+        assert quest.inspect(Spot.SIGN) == null && !quest.flagRaised();
+        assert quest.inspect(Spot.LAUNDRY) != null;
+        assert quest.inspect(Spot.SIGN) != null && quest.flagRaised();
+        handIn(quest, bag, 40);
+
+        assert quest.completed() == 6 && !quest.available(Spot.HOUSE_KEY);
+        accept(quest, Job.HOUSE);
+        assert !bag.hasHouseKey() && quest.available(Spot.HOUSE_KEY);
+        assert quest.inspect(Spot.HOUSE_KEY) != null && bag.hasHouseKey();
+        assert !quest.available(Spot.HOUSE_KEY) && quest.inspect(Spot.HOUSE_KEY) == null;
+        handIn(quest, bag, 50);
+        assert quest.finished() && bag.hasHouseKey() && quest.objective().isEmpty();
         quest.accept();
         quest.talk();
         quest.talk();
-        assert bag.rubles() == 80 + coins + empties * 5 && bag.empties() == 0;
+        assert bag.rubles() == 250 + coins + empties * 5 && bag.empties() == 0;
         assert !quest.offersQuest() && !quest.readyToReturn();
         for (var bin : bins) bag.search(bin.id());
-        assert !bag.hasMailKey() && bag.rubles() == 80 + coins + empties * 5 && bag.empties() == 0;
+        assert bag.hasHouseKey() && bag.rubles() == 250 + coins + empties * 5 && bag.empties() == 0;
+    }
+
+    private static void accept(GnomeQuest quest, Job expected) {
+        assert quest.job() == expected && quest.offersQuest() && !quest.readyToReturn();
+        assert quest.inspect(Spot.HOUSE_KEY) == null;
+        quest.talk();
+        quest.talk();
+        assert quest.offersQuest();
+        quest.accept();
+        assert !quest.offersQuest() && !quest.objective().isEmpty();
+    }
+
+    private static void handIn(GnomeQuest quest, ZuevkaBackpack bag, int reward) {
+        int before = bag.rubles();
+        assert quest.readyToReturn() && !quest.available(Spot.HOUSE_KEY);
+        quest.talk();
+        assert bag.rubles() == before + reward && !quest.readyToReturn();
     }
 
     private static void loot(ZuevkaBackpack bag, List<ZuevkaSectorMap.Scenery> bins) {

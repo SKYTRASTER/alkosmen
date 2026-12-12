@@ -1,94 +1,179 @@
 package alkosmen.gdx;
 
-/** Оба поручения гнома используют один рюкзак и выдаются по очереди. */
+import java.util.EnumSet;
+import java.util.List;
+
+/** Цепочка поручений. Прогресс сохраняется при закрытии окна и повторном разговоре. */
 final class GnomeQuest {
-    enum Stage { MEET, SEARCH, SEARCH_BINS, RETURN, KEY_OFFER, FIND_KEY, COMPLETE }
     enum Bottle { PORCH, BINS }
-    private static final int BOTTLE_REWARD = 50;
-    private static final int KEY_REWARD = 30;
+    enum Spot { SIGN, NUMBER, MANHOLE, LAUNDRY, HOUSE_KEY }
+    enum Job {
+        STASH("Заначка гнома", 50, "Свой",
+            "Припрятал две бутылки. Одну у левого угла дома, вторую у баков. Забор я стерегу, а за заначкой кто присмотрит?",
+            "Верни две бутылки.", "Обе целы! Ты теперь свой. Погоди, ещё дело есть!"),
+        BINS("Мусорная ревизия", 30, "Кореш",
+            "Выкинул пакет со всем ценным. С каким ещё ценным? Вот ты и выяснишь. Проверь все баки у дороги.",
+            "Обыщи все баки.", "Бирка с номером 13! А я уж думал, это номер моей зарплаты."),
+        ADDRESS("А где я живу?", 20, "Сосед",
+            "На бирке тринадцать. Это мой дом или размер валенок? Глянь название улицы и номер на стене.",
+            "Сверь указатель и номер дома.", "Точно мой дом! Валенки у меня сорок второго."),
+        CALL("Дворовый телефон", 25, "Связист",
+            "Обычная связь тут не ловит. Стучишь три раза по люку на дороге, и тебе снизу отвечают. Попробуй!",
+            "Трижды постучи по люку.", "Левый, правый, средний? Да это же позывной Мозоля!"),
+        DRUMS("Три тенора", 35, "Маэстро",
+            "Мозоль ждёт ответа. Сыграй ему на крышках баков. Сначала левый, потом правый, а на закуску средний.",
+            "Повтори ритм на баках.", "Слышал, как собаки подхватили? Вот это я понимаю, оркестр!"),
+        FLAG("Большая стирка", 40, "Напарник",
+            "Теперь нужен флаг, чтобы Мозоль нашёл нас с дороги. Сними платок с верёвки и привяжи к указателю.",
+            "Повесь платок на указатель.", "Издалека видно! Это, конечно, мои трусы, но пусть будет флаг."),
+        HOUSE("Ключ от дома №13", 50, "Хранитель",
+            "Вспомнил! Я у причала на камнях сидел. В кармане дырка, а ключа от дома нет. Поищи справа от меня.",
+            "Найди ключ у камней и покажи мне.", "Ага, от тринадцатого! Держи его у себя. Почтовый ключ остался внутри.");
+
+        final String title, rank, pitch, task, thanks;
+        final int reward;
+        Job(String title, int reward, String rank, String pitch, String task, String thanks) {
+            this.title = title;
+            this.reward = reward;
+            this.rank = rank;
+            this.pitch = pitch;
+            this.task = task;
+            this.thanks = thanks;
+        }
+    }
+
     private final ZuevkaBackpack bag;
-    private Stage stage = Stage.MEET;
+    private final List<String> rhythm;
+    private final EnumSet<Spot> visited = EnumSet.noneOf(Spot.class);
+    private static final Job[] JOBS = Job.values();
+    private int completed;
+    private boolean active;
+    private int knocks;
+    private int beats;
+    private boolean flagRaised;
 
-    GnomeQuest(ZuevkaBackpack bag) { this.bag = bag; }
-    Stage stage() { return stage; }
-    boolean offersQuest() { return stage == Stage.MEET || stage == Stage.KEY_OFFER; }
-    boolean readyToReturn() { return stage == Stage.RETURN || (stage == Stage.FIND_KEY && bag.hasMailKey()); }
-
-    String reputation() {
-        return switch (stage) {
-            case MEET, SEARCH, SEARCH_BINS, RETURN -> "Незнакомец";
-            case KEY_OFFER, FIND_KEY -> "Свой";
-            case COMPLETE -> bag.binCount() == 0 ? "Свой" : "Кореш";
-        };
+    GnomeQuest(ZuevkaBackpack bag) {
+        this.bag = bag;
+        rhythm = List.of("bin_west", "bin_east", "bin_middle").stream().filter(bag::canSearch).toList();
     }
 
-    Bottle target() {
-        return switch (stage) {
-            case SEARCH -> Bottle.PORCH;
-            case SEARCH_BINS -> Bottle.BINS;
-            default -> null;
-        };
-    }
+    int completed() { return completed; }
+    boolean finished() { return completed == JOBS.length; }
+    Job job() { return finished() ? null : JOBS[completed]; }
+    boolean offersQuest() { return !active && !finished(); }
+    boolean flagRaised() { return flagRaised; }
+    String reputation() { return completed == 0 ? "Незнакомец" : JOBS[completed - 1].rank; }
+    String offerTitle() { return job().title; }
+    String offerObjective() { return job().task + " Награда — " + job().reward + " руб."; }
 
-    String offerTitle() { return stage == Stage.MEET ? "Заначка гнома" : "Дело почтовое"; }
-
-    String offerObjective() {
-        if (stage == Stage.MEET) return "Верни две бутылки. Награда — " + BOTTLE_REWARD + " руб.";
-        return (bag.hasMailKey() ? "Отдай найденный ключ." : "Обыщи баки и верни ключ.")
-            + " Награда — " + KEY_REWARD + " руб.";
-    }
-
-    String talk() {
-        return "Гном-пиздабол: " + switch (stage) {
-            case MEET -> "Припрятал две бутылки. Одну у левого угла дома, вторую у баков. "
-                + "Забор я стерегу, а за заначкой кто присмотрит?";
-            case SEARCH -> "Иди налево вдоль дома, к белью на верёвке. Там первая.";
-            case SEARCH_BINS -> "У крайнего правого бака глянь. Горлышко торчит.";
-            case RETURN -> {
-                bag.returnBottles(BOTTLE_REWARD);
-                stage = bag.binCount() > 0 ? Stage.KEY_OFFER : Stage.COMPLETE;
-                yield "Обе целы! Держи " + BOTTLE_REWARD + " рублей. Ты теперь свой."
-                    + (offersQuest() ? " Погоди, ещё дело есть!" : "");
-            }
-            case KEY_OFFER -> bag.hasMailKey()
-                ? "Да у тебя же мой запасной ключ от почтового ящика! Вернёшь?"
-                : "Вынес мусор и заодно запасной ключ от почтового ящика. Пошарь в баках, а?";
-            case FIND_KEY -> {
-                if (!bag.hasMailKey()) yield "На ключе бирка «Почта». Глянь в баках у дороги.";
-                bag.returnMailKey(KEY_REWARD);
-                stage = Stage.COMPLETE;
-                yield "Вот он! Держи " + KEY_REWARD + " рублей, кореш. Теперь бы сам ящик не выкинуть.";
-            }
-            case COMPLETE -> {
-                if (bag.empties() == 0) yield "Здорово, кореш! Забор на месте, почта тоже.";
-                int payment = bag.empties() * 5;
-                bag.sellEmpties();
-                yield "Тару заберу. Вот тебе ещё " + payment + " руб.";
-            }
+    boolean readyToReturn() {
+        return active && switch (job()) {
+            case STASH -> bag.bottles() == 2;
+            case BINS -> bag.searchedCount() == bag.binCount();
+            case ADDRESS -> visited.contains(Spot.SIGN) && visited.contains(Spot.NUMBER);
+            case CALL -> knocks == 3;
+            case DRUMS -> beats == rhythm.size();
+            case FLAG -> flagRaised;
+            case HOUSE -> bag.hasHouseKey();
         };
     }
 
     void accept() {
-        if (stage == Stage.MEET) stage = Stage.SEARCH;
-        else if (stage == Stage.KEY_OFFER) stage = Stage.FIND_KEY;
+        if (offersQuest()) active = true;
+    }
+
+    String talk() {
+        String speaker = "Гном-пиздабол: ";
+        if (finished()) {
+            if (bag.empties() == 0) return speaker + "Забор на месте, флаг висит. Береги ключ!";
+            int payment = bag.empties() * 5;
+            bag.sellEmpties();
+            return speaker + "Тару заберу. Вот тебе ещё " + payment + " руб.";
+        }
+        Job current = job();
+        if (offersQuest()) return speaker + current.pitch;
+        if (!readyToReturn()) return speaker + objective();
+        if (current == Job.STASH) bag.returnBottles();
+        bag.pay(current.reward);
+        completed++;
+        active = false;
+        return speaker + current.thanks;
+    }
+
+    Bottle target() {
+        if (!active || job() != Job.STASH || readyToReturn()) return null;
+        return bag.bottles() == 0 ? Bottle.PORCH : Bottle.BINS;
     }
 
     boolean collect(Bottle bottle) {
         if (bottle == null || bottle != target()) return false;
         bag.takeBottle();
-        stage = bottle == Bottle.PORCH ? Stage.SEARCH_BINS : Stage.RETURN;
         return true;
     }
 
+    String useBin(String id) {
+        if (active && job() == Job.DRUMS && !readyToReturn()) {
+            if (!rhythm.get(beats).equals(id)) {
+                beats = 0;
+                return "Мимо! Давай сначала.";
+            }
+            beats++;
+            return readyToReturn() ? "Бам! Вдалеке залаяли собаки. Сигнал принят!" : "Бум! " + beats + "/" + rhythm.size();
+        }
+        String found = bag.search(id);
+        return readyToReturn() && job() == Job.BINS ? found + " Все баки проверены." : found;
+    }
+
+    boolean available(Spot spot) {
+        if (!active || readyToReturn()) return false;
+        return switch (job()) {
+            case ADDRESS -> (spot == Spot.SIGN || spot == Spot.NUMBER) && !visited.contains(spot);
+            case CALL -> spot == Spot.MANHOLE;
+            case FLAG -> spot == (visited.contains(Spot.LAUNDRY) ? Spot.SIGN : Spot.LAUNDRY);
+            case HOUSE -> spot == Spot.HOUSE_KEY;
+            default -> false;
+        };
+    }
+
+    String inspect(Spot spot) {
+        if (!available(spot)) return null;
+        visited.add(spot);
+        return switch (spot) {
+            case SIGN -> {
+                if (job() == Job.ADDRESS) yield "Улица Хуерлова. Такое название даже я запомню.";
+                flagRaised = true;
+                yield "Готово. Теперь у улицы ещё и герб есть.";
+            }
+            case NUMBER -> "На стене номер 13. Прямо как на бирке.";
+            case MANHOLE -> switch (++knocks) {
+                case 1 -> "Тук. Тишина.";
+                case 2 -> "Тук. Кто-то внизу кашлянул.";
+                default -> "Голос из люка: Левый, правый, средний! Передай гному!";
+            };
+            case LAUNDRY -> "Забрал платок. Странно, зачем платку резинка?";
+            case HOUSE_KEY -> {
+                bag.takeHouseKey();
+                yield "Между камнями ключ с номером 13. Покажу гному.";
+            }
+        };
+    }
+
     String objective() {
-        return switch (stage) {
-            case MEET -> "Поговори с гномом у дома №13";
-            case SEARCH -> "Заначка 0/2 — у левого угла дома, под бельём";
-            case SEARCH_BINS -> "Заначка 1/2 — ищи горлышко у правого бака";
-            case RETURN -> "Заначка 2/2 — отнеси бутылки гному";
-            case KEY_OFFER, COMPLETE -> "";
-            case FIND_KEY -> bag.hasMailKey() ? "Отнеси ключ от почтового ящика гному"
-                : "Дело почтовое — обыщи баки у дороги";
+        if (finished()) return "";
+        if (!active) return completed == 0 ? "Поговори с гномом у дома №13" : "";
+        if (readyToReturn()) return job() == Job.STASH ? "Заначка 2/2 — отнеси бутылки гному"
+            : job().title + " — вернись к гному";
+        return switch (job()) {
+            case STASH -> target() == Bottle.PORCH ? "Заначка 0/2 — у левого угла дома, под бельём"
+                : "Заначка 1/2 — ищи горлышко у правого бака";
+            case BINS -> "Проверь баки у дороги — " + bag.searchedCount() + "/" + bag.binCount();
+            case ADDRESS -> visited.contains(Spot.SIGN) ? "Найди номер на стене слева от двери"
+                : visited.contains(Spot.NUMBER) ? "Прочти синий указатель слева от дома" : "Прочти указатель и номер дома";
+            case CALL -> "Постучи по люку на дороге ниже ящика — " + knocks + "/3";
+            case DRUMS -> "Сыграй на баках — левый, правый, средний. " + beats + "/" + rhythm.size();
+            case FLAG -> visited.contains(Spot.LAUNDRY) ? "Привяжи платок к синему указателю"
+                : "Сними платок с бельевой верёвки у дома";
+            case HOUSE -> "Ищи ключ от дома среди камней у причала";
         };
     }
 }

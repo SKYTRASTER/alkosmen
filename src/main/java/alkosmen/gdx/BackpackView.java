@@ -39,7 +39,7 @@ final class BackpackView {
         shapes.setColor(GOLD);
         shapes.rectLine(x + w - 30, top - 30, x + w - 14, top - 14, 2);
         shapes.rectLine(x + w - 30, top - 14, x + w - 14, top - 30, 2);
-        if (bag.hasMailKey()) {
+        if (bag.hasHouseKey()) {
             float k = x + 48, v = top - 198;
             shapes.circle(k, v, 10, 20);
             shapes.rect(k, v - 3, 34, 6);
@@ -64,18 +64,14 @@ final class BackpackView {
         font.getData().setScale(1f);
         font.setColor(GOLD);
         font.draw(batch, bag.rubles() + " руб.", x + w - 171, top - 24);
-        boolean returned = switch (quest.stage()) {
-            case KEY_OFFER, FIND_KEY, COMPLETE -> true;
-            default -> false;
-        };
         row(batch, font, x, top - 100, "Заначка гнома", bag.bottles(),
-            returned ? "Обе бутылки возвращены гному" : "Собери обе бутылки и верни гному");
-        row(batch, font, x, top - 178, "Ключ от почтового ящика", bag.hasMailKey() ? 1 : 0,
-            quest.stage() == GnomeQuest.Stage.COMPLETE ? "Ключ возвращён гному"
-                : "Запасной ключ гнома. К двери дома не подходит");
+            quest.completed() > 0 ? "Обе бутылки возвращены гному" : "Собери обе бутылки и верни гному");
+        row(batch, font, x, top - 178, "Ключ от дома №13", bag.hasHouseKey() ? 1 : 0,
+            bag.hasHouseKey() ? "Подходит к двери дома. Почтовый ключ внутри."
+                : "Гном расскажет о ключе после шести поручений");
         row(batch, font, x, top - 256, "Пустая бутылка", bag.empties(),
-            quest.stage() == GnomeQuest.Stage.COMPLETE ? "Гном принимает тару по 5 руб. за штуку"
-                : "После двух поручений гном даст 5 руб. за штуку");
+            quest.finished() ? "Гном принимает тару по 5 руб. за штуку"
+                : "После всех поручений гном даст 5 руб. за штуку");
         font.setColor(GOLD);
         font.draw(batch, "Гном", x + 119, y + 110);
         font.setColor(PAPER);
@@ -83,7 +79,7 @@ final class BackpackView {
         font.draw(batch, "Обыскано баков   " + bag.searchedCount() + "/" + bag.binCount(), x + 395, y + 93);
         font.getData().setScale(.76f);
         font.setColor(DIM);
-        font.draw(batch, "Нажми на крестик, чтобы закрыть", x + 28, y + 29);
+        font.draw(batch, "Поручения гнома   " + quest.completed() + "/7", x + 28, y + 29);
         font.getData().setScale(1f);
         font.setColor(Color.WHITE);
         batch.end();

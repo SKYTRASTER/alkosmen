@@ -203,7 +203,7 @@ tasks.register('runZuevkaSector', JavaExec) {
 
 tasks.register('verifyGnomeQuest', JavaExec) {
     group = 'verification'
-    description = 'Checks both gnome quests, bin loot, door access and rewards without graphics.'
+    description = 'Checks the gnome quest chain, bin loot, door access and rewards without graphics.'
     dependsOn tasks.testClasses
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'alkosmen.gdx.GnomeQuestTest'

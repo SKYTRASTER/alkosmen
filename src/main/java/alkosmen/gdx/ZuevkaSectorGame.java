@@ -98,6 +98,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private final GlyphLayout gnomeNameLayout = new GlyphLayout();
     private ZuevkaBackpack bag;
     private GnomeQuest gnomeQuest;
+    private GnomeLandmarks landmarks;
     private String displayedObjective = "";
     private float rewardTime;
     private String rewardText;
@@ -146,7 +147,6 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private Texture worldSectorOne;
     private int letterStage;
     private float letterAnimation;
-    private boolean mailUnread = true;
     private boolean mapUnlocked;
     private final Rectangle pageLeft = new Rectangle();
     private final Rectangle pageRight = new Rectangle();
@@ -158,6 +158,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         map = new ZuevkaSectorMap(Gdx.files.internal(ZuevkaSectorMap.BASE + "objects.json"));
         bag = new ZuevkaBackpack(map.scenery());
         gnomeQuest = new GnomeQuest(bag);
+        landmarks = new GnomeLandmarks(map);
         if (!map.layout.lamps().isEmpty()) {
             roadLamps = map.layout.lamps().stream().map(lamp -> new RoadLamp(
                 lamp.baseX(), lamp.baseImageY(), lamp.flipped(), 0f,
@@ -301,13 +302,15 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         Rectangle mailbox = map.layout.has("mailbox") ? map.layout.get("mailbox") : null;
         float mailX = mailbox == null ? 0f : mailbox.x + mailbox.width / 2f;
         float mailY = mailbox == null ? 0f : map.height - mailbox.y - mailbox.height;
+        float lockY = mailbox == null ? 0f : map.height - mailbox.y + 19f;
         boolean overMailbox = world && mailbox != null && (mailbox.contains(mouse.x, map.height - mouse.y)
-            || (mailUnread && Math.abs(mouse.x - mailX) <= 14f && Math.abs(mouse.y - mailY - 19f) <= 10f));
+            || (Math.abs(mouse.x - mailX) <= 14f && Math.abs(mouse.y - lockY) <= 13f));
         boolean overDoor = world && map.entrance != null && map.door.contains(mouse);
         boolean overGnome = world && Math.abs(mouse.x - GNOME_X) <= 35f
             && mouse.y >= map.height - 460f && mouse.y <= map.height - 350f;
-        overGnome |= world && gnomeRevealed && gnomeQuest.stage() != GnomeQuest.Stage.COMPLETE
+        overGnome |= world && gnomeRevealed && !gnomeQuest.finished()
             && Math.abs(mouse.x - GNOME_X) <= 18f && Math.abs(mouse.y - (map.height - 305f)) <= 25f;
+        var landmark = world ? landmarks.at(mouse, gnomeQuest) : null;
         var bin = world && !overStash ? sceneryAt(mouse) : null;
         if (bin != null && !bin.isBin()) bin = null;
         hoveringStash = overStash;
@@ -315,7 +318,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         if (overDoor) cursor = Kind.DOOR;
         else if (overGnome && gnomeQuest.offersQuest()) cursor = Kind.QUEST_NEW;
         else if (overGnome && gnomeQuest.readyToReturn()) cursor = Kind.QUEST_TURNIN;
-        else if (overGnome || overMailbox || overStash || bin != null || overBag || overMap || overClose
+        else if (overGnome || overMailbox || overStash || bin != null || landmark != null || overBag || overMap || overClose
             || (overDialogue && questOfferVisible && (acceptButton.contains(mouse) || declineButton.contains(mouse)))) {
             cursor = Kind.INTERACT;
         }
@@ -336,7 +339,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             keyboard = false;
             if (toggleBag) letterStage = letterStage == 4 ? 0 : 4;
             else if (mapUnlocked) letterStage = letterStage == 5 ? 0 : 5;
-            else showMessage("Алкосмен: Карты пока нет. Надо проверить почту.", 4f, false);
+            else showMessage("Алкосмен: Карты пока нет. Надо найти ключ от почтового ящика.", 4f, false);
         } else if (letterStage > 0) {
             keyboard = false;
             stopWalking();
@@ -384,6 +387,9 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             } else if (overDoor) {
                 var door = map.entrance;
                 walkTo(door.x(), door.y(), new Approach(door.x(), door.y(), door.radius(), this::tryDoor));
+            } else if (landmark != null) {
+                walkTo(landmark.x(), landmark.y(), new Approach(landmark.x(), landmark.y(), landmark.radius(),
+                    () -> inspectLandmark(landmark.spot())));
             } else if (bin != null) {
                 var selected = bin;
                 walkTo(bin.x(), bin.y() - AlkosmenPlayer.BODY_HEIGHT / 2f - 10f,
@@ -452,7 +458,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         drawTmxObjects();
         batch.end();
         if (gnomeQuest.target() == GnomeQuest.Bottle.BINS && targetBottle == gnomeQuest.target()) {
-            drawBottleGlint(stashX, stashY);
+            drawGlint(stashX, stashY);
         }
         if (hoveringStash && targetBottle != null && targetBottle == gnomeQuest.target()) {
             shapes.setProjectionMatrix(camera.combined);
@@ -461,10 +467,11 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             shapes.rect(stashHitbox.x, stashHitbox.y, stashHitbox.width, stashHitbox.height);
             shapes.end();
         }
+        drawLandmarks();
         drawGnomeSelection();
         drawCharacterNames();
         drawGnomeMarker();
-        drawMailMarker();
+        if (mailbox != null) drawMailLock(mailX, lockY);
         if (showDebug) drawDebug(mouse);
         drawQuestHud();
         if (letterStage == 0 && questMessageTime <= 0f) drawControls(overBag, overMap);
@@ -565,32 +572,66 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         shapes.end();
     }
 
-    private void drawMailMarker() {
-        if (!mailUnread) return;
-        for (var tile : map.layout.sceneTiles()) {
-            if (!tile.quest().equals("mailbox")) continue;
-            Rectangle b = tile.bounds();
-            float x = b.x + b.width / 2f, y = map.height - b.y + 12f;
-            shapes.setProjectionMatrix(camera.combined);
-            shapes.begin(ShapeRenderer.ShapeType.Filled);
-            shapes.setColor(1f, .91f, .55f, 1f);
-            shapes.rect(x - 11f, y, 22f, 14f);
-            shapes.end();
-            shapes.begin(ShapeRenderer.ShapeType.Line);
-            shapes.setColor(.35f, .20f, .08f, 1f);
-            shapes.rect(x - 11f, y, 22f, 14f);
-            shapes.line(x - 11f, y + 14f, x, y + 6f);
-            shapes.line(x + 11f, y + 14f, x, y + 6f);
-            shapes.end();
-        }
+    private void drawMailLock(float x, float y) {
+        shapes.setProjectionMatrix(camera.combined);
+        shapes.begin(ShapeRenderer.ShapeType.Filled);
+        shapes.setColor(.20f, .12f, .06f, 1f);
+        shapes.circle(x, y + 4, 8, 16);
+        shapes.rect(x - 10, y - 10, 20, 15);
+        shapes.setColor(1f, .91f, .55f, 1f);
+        shapes.circle(x, y + 4, 6, 16);
+        shapes.rect(x - 8, y - 8, 16, 11);
+        shapes.setColor(.20f, .12f, .06f, 1f);
+        shapes.circle(x, y + 5, 3, 12);
+        shapes.circle(x, y - 1, 2, 10);
+        shapes.rect(x - 1, y - 6, 2, 5);
+        shapes.end();
     }
 
     private void openMailbox() {
-        questOfferVisible = false;
-        questMessageTime = 0f;
-        letterStage = 1;
-        mailUnread = false;
-        letterAnimation = 0f;
+        // После добавления интерьера дома №13 там можно будет случайно найти почтовый ключ.
+        // В запертом ящике игрока ждёт приглашение на следующий уровень.
+        showMessage(bag.hasHouseKey() ? "Алкосмен: Ключ от дома сюда не подходит. Нужен почтовый."
+            : "Алкосмен: Ящик заперт. Нужен ключ от почтового ящика.", 5f, false);
+    }
+
+    private void drawLandmarks() {
+        for (var target : landmarks.all()) {
+            float x = target.centerX(), y = target.centerY();
+            if (gnomeQuest.available(target.spot())) {
+                if (target.spot() == GnomeQuest.Spot.HOUSE_KEY) {
+                    shapes.setProjectionMatrix(camera.combined);
+                    shapes.begin(ShapeRenderer.ShapeType.Filled);
+                    shapes.setColor(.15f, .08f, .03f, 1f);
+                    shapes.circle(x - 8, y, 8, 16);
+                    shapes.rect(x - 6, y - 4, 21, 7);
+                    shapes.setColor(Color.GOLD);
+                    shapes.circle(x - 8, y, 6, 16);
+                    shapes.rect(x - 5, y - 2, 19, 4);
+                    shapes.rect(x + 10, y - 7, 4, 6);
+                    shapes.rect(x + 4, y - 5, 3, 4);
+                    shapes.setColor(.15f, .08f, .03f, 1f);
+                    shapes.circle(x - 8, y, 3, 12);
+                    shapes.end();
+                }
+                drawGlint(x, y + 7f);
+            }
+            if (target.spot() == GnomeQuest.Spot.SIGN && gnomeQuest.flagRaised()) {
+                float tip = y - 46f + MathUtils.sin(smokeTime * 4f) * 3f;
+                shapes.setProjectionMatrix(camera.combined);
+                shapes.begin(ShapeRenderer.ShapeType.Filled);
+                shapes.setColor(.58f, .11f, .06f, 1f);
+                shapes.triangle(x, y - 38, x, y - 62, x + 42, tip - 2);
+                shapes.setColor(1f, .85f, .57f, 1f);
+                shapes.triangle(x, y - 36, x, y - 58, x + 41, tip);
+                shapes.end();
+            }
+        }
+    }
+
+    private void inspectLandmark(GnomeQuest.Spot spot) {
+        String message = gnomeQuest.inspect(spot);
+        if (message != null) showMessage(message.contains(":") ? message : "Алкосмен: " + message, 5f, false);
     }
 
     private void drawTmxObjects() {
@@ -789,11 +830,12 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     }
 
     private void tryDoor() {
-        showMessage("Алкосмен: Закрыто. Нужен ключ.", 3f, false);
+        showMessage(bag.hasHouseKey() ? "Алкосмен: Ключ подошёл. Внутрь пока не попасть."
+            : "Алкосмен: Закрыто. Нужен ключ.", 4f, false);
     }
 
     private void searchBin(ZuevkaSectorMap.Scenery bin) {
-        showMessage("Алкосмен: " + bag.search(bin.id()), 4f, false);
+        showMessage("Алкосмен: " + gnomeQuest.useBin(bin.id()), 4f, false);
     }
 
     private void collectStash(GnomeQuest.Bottle bottle) {
@@ -928,7 +970,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         }
     }
 
-    private void drawBottleGlint(float x, float y) {
+    private void drawGlint(float x, float y) {
         float pulse = Math.max(0f, MathUtils.cos(smokeTime * 3.4f));
         float size = 3f + 6f * pulse * pulse;
         shapes.setProjectionMatrix(camera.combined);
@@ -1012,8 +1054,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     }
 
     private void drawGnomeMarker() {
-        GnomeQuest.Stage stage = gnomeQuest.stage();
-        if (!gnomeRevealed || stage == GnomeQuest.Stage.COMPLETE) return;
+        if (!gnomeRevealed || gnomeQuest.finished()) return;
         float x = GNOME_X;
         float y = map.height - GNOME_IMAGE_Y + 96f;
         shapes.setProjectionMatrix(camera.combined);
