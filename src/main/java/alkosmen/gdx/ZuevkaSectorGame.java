@@ -92,6 +92,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private final GlyphLayout offerObjectiveLayout = new GlyphLayout();
     private final Rectangle acceptButton = new Rectangle();
     private final Rectangle declineButton = new Rectangle();
+    private final Rectangle dialogueClose = new Rectangle();
     private final Rectangle dialogueBounds = new Rectangle();
     private final GlyphLayout heroNameLayout = new GlyphLayout();
     private final GlyphLayout gnomeNameLayout = new GlyphLayout();
@@ -290,7 +291,8 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         } else {
             stashHitbox.set(stashX - 15f, stashY, 30f, 50f);
         }
-        boolean overDialogue = questMessageTime > 0f && dialogueBounds.contains(mouse);
+        boolean overDialogue = letterStage == 0 && questMessageTime > 0f && dialogueBounds.contains(mouse);
+        boolean overClose = overDialogue && dialogueClose.contains(mouse);
         boolean buttonsVisible = letterStage == 0 && questMessageTime <= 0f;
         boolean overBag = buttonsVisible && bagButton.contains(mouse);
         boolean overMap = buttonsVisible && mapButton.contains(mouse);
@@ -313,7 +315,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         if (overDoor) cursor = Kind.DOOR;
         else if (overGnome && gnomeQuest.offersQuest()) cursor = Kind.QUEST_NEW;
         else if (overGnome && gnomeQuest.readyToReturn()) cursor = Kind.QUEST_TURNIN;
-        else if (overGnome || overMailbox || overStash || bin != null || overBag || overMap
+        else if (overGnome || overMailbox || overStash || bin != null || overBag || overMap || overClose
             || (overDialogue && questOfferVisible && (acceptButton.contains(mouse) || declineButton.contains(mouse)))) {
             cursor = Kind.INTERACT;
         }
@@ -363,7 +365,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             if (questOfferVisible && acceptButton.contains(mouse)) {
                 gnomeQuest.accept();
                 talkToGnome();
-            } else if (!questOfferVisible || declineButton.contains(mouse)) {
+            } else if (overClose || !questOfferVisible || declineButton.contains(mouse)) {
                 questOfferVisible = false;
                 questMessageTime = 0f;
             }
@@ -466,7 +468,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         if (showDebug) drawDebug(mouse);
         drawQuestHud();
         if (letterStage == 0 && questMessageTime <= 0f) drawControls(overBag, overMap);
-        drawQuestMessage();
+        drawQuestMessage(overClose);
         if (letterStage > 0) drawLetter();
     }
 
@@ -828,7 +830,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         String dialogue = separator < 0 ? text : text.substring(separator + 1).trim();
         speakerLayout.setText(hudFont, speaker, Color.WHITE, 0, Align.left, false);
         messageLayout.setText(hudFont, dialogue, new Color(.35f, .20f, .06f, 1f),
-            viewport.getWorldWidth() - 220f, Align.left, true);
+            viewport.getWorldWidth() - 250f, Align.left, true);
         questMessageTime = duration;
         messageX = hero.x();
         messageY = hero.y();
@@ -847,7 +849,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         Gdx.gl.glDisable(GL20.GL_BLEND);
     }
 
-    private void drawQuestMessage() {
+    private void drawQuestMessage(boolean overClose) {
         if (questMessageTime <= 0f) return;
         float width = viewport.getWorldWidth() - 120f;
         float height = questMessageHeight();
@@ -856,6 +858,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         float x = left + 60f;
         float y = bottom + 25f;
         dialogueBounds.set(x, y, width, height + 26f);
+        dialogueClose.set(x + width - 68f, y + height - 46f, 36f, 36f);
         acceptButton.set(x + 50f, y + 14f, 160f, 36f);
         declineButton.set(x + 225f, y + 14f, 160f, 36f);
         shapes.setProjectionMatrix(camera.combined);
@@ -878,6 +881,12 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             shapes.rect(acceptButton.x, acceptButton.y, acceptButton.width, acceptButton.height);
             shapes.rect(declineButton.x, declineButton.y, declineButton.width, declineButton.height);
         }
+        drawButton(dialogueClose, overClose);
+        float cx = dialogueClose.x + dialogueClose.width / 2f;
+        float cy = dialogueClose.y + dialogueClose.height / 2f;
+        shapes.setColor(overClose ? Color.GOLD : Color.WHITE);
+        shapes.rectLine(cx - 8f, cy - 8f, cx + 8f, cy + 8f, 2.5f);
+        shapes.rectLine(cx - 8f, cy + 8f, cx + 8f, cy - 8f, 2.5f);
         shapes.end();
         Gdx.gl.glDisable(GL20.GL_BLEND);
         batch.setProjectionMatrix(camera.combined);
