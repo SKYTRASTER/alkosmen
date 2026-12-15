@@ -104,6 +104,7 @@ public final class AlkosmenGdxGame extends ApplicationAdapter {
             () -> pendingStart = this::continueGame,
             this::showSceneTests,
             this::toggleMusic,
+            () -> game != null && game.save(true),
             Gdx.app::exit
         );
 
@@ -384,7 +385,7 @@ public final class AlkosmenGdxGame extends ApplicationAdapter {
     }
 
     private void returnToMenu() {
-        mainMenu.showError(game.save(false) ? "" : "НЕ УДАЛОСЬ СОХРАНИТЬ ИГРУ");
+        mainMenu.showPause(game.save(false));
         showMainMenu();
         resumeMenuMusic();
     }

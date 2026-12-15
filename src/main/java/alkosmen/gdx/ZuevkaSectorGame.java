@@ -38,7 +38,6 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private float gnomeX, gnomeY;
     private Rectangle gnomeBounds;
     private static final float GNOME_VOICE_RADIUS = 95f;
-    private static final float GNOME_REVEAL_RADIUS = 260f;
     private static final float STASH_RADIUS = 65f;
     private static final float MAIL_RADIUS = 67f;
     private static final float MESSAGE_CLOSE_DISTANCE = 45f;
@@ -71,6 +70,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private boolean nearGnome;
     private boolean gnomeRevealed;
     private float gnomeOpacity;
+    private FirstDrinkScene firstDrink;
     private boolean gnomeSelected;
     private record Approach(float x, float y, float radius, Runnable action) {
         boolean reached(AlkosmenPlayer hero) {
@@ -105,7 +105,6 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private final Rectangle bagButton = new Rectangle();
     private final Rectangle mapButton = new Rectangle();
     private final Rectangle menuButton = new Rectangle();
-    private final Rectangle saveButton = new Rectangle();
     private final ZuevkaSave saves;
     private float saveTimer, saveNoticeTime;
     private boolean saveFailed;
@@ -183,7 +182,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         gnomeQuest.snapshot(state);
         try {
             saves.write(state, manual);
-            if (manual || saveFailed) saveNoticeTime = 2f;
+            if (saveFailed) saveNoticeTime = 2f;
             saveFailed = false;
         } catch (IOException | RuntimeException e) {
             Gdx.app.error("Zuevka", "Не удалось записать сохранение", e);
@@ -244,6 +243,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             loading.add(() -> sceneryPixels.add(new Pixmap(Gdx.files.internal(ZuevkaSectorMap.BASE + prop.image()))));
         }
         loading.add(this::loadInterface);
+        loading.add(() -> firstDrink = new FirstDrinkScene());
         loading.add(this::loadPlayer);
     }
 
@@ -306,6 +306,19 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         float delta = Math.min(Gdx.graphics.getDeltaTime(), .05f);
         if (letterStage == 2) letterAnimation = Math.min(1f, letterAnimation + delta * 1.5f);
         smokeTime += delta;
+        if (firstDrink.active()) {
+            firstDrink.update(Gdx.graphics.getDeltaTime(), Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE));
+            if (!firstDrink.active()) {
+                gnomeRevealed = true;
+                gnomeOpacity = 1f;
+                save(false);
+                follow();
+                drawWorld();
+            } else {
+                drawFirstDrink();
+            }
+            return;
+        }
         if (Gdx.input.isKeyJustPressed(Input.Keys.F3)) showDebug = !showDebug;
         Vector2 mouse = viewport.unproject(new Vector2(Gdx.input.getX(), Gdx.input.getY()));
         GnomeQuest.Bottle targetBottle = gnomeQuest.target();
@@ -324,8 +337,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         boolean overBag = buttonsVisible && bagButton.contains(mouse);
         boolean overMap = buttonsVisible && mapButton.contains(mouse);
         boolean overMenu = onMenu != null && buttonsVisible && menuButton.contains(mouse);
-        boolean overSave = saves != null && buttonsVisible && saveButton.contains(mouse);
-        boolean world = letterStage == 0 && !overDialogue && !overBag && !overMap && !overMenu && !overSave;
+        boolean world = letterStage == 0 && !overDialogue && !overBag && !overMap && !overMenu;
         boolean overStash = world && targetBottle != null && stashHitbox.contains(mouse);
         Rectangle mailbox = map.layout.has("mailbox") ? map.layout.get("mailbox") : null;
         float mailX = mailbox == null ? 0f : mailbox.x + mailbox.width / 2f;
@@ -345,7 +357,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         if (overDoor) cursor = Kind.DOOR;
         else if (overGnome && gnomeQuest.offersQuest()) cursor = Kind.QUEST_NEW;
         else if (overGnome && gnomeQuest.readyToReturn()) cursor = Kind.QUEST_TURNIN;
-        else if (overGnome || overMailbox || overStash || bin != null || landmark != null || overBag || overMap || overMenu || overSave || overClose
+        else if (overGnome || overMailbox || overStash || bin != null || landmark != null || overBag || overMap || overMenu || overClose
             || (overDialogue && questOfferVisible && (acceptButton.contains(mouse) || declineButton.contains(mouse)))) {
             cursor = Kind.INTERACT;
         }
@@ -400,8 +412,6 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             } else if (click && letterStage == 6) {
                 letterStage = 7;
             }
-        } else if (click && overSave) {
-            save(true);
         } else if (keyboard) {
             gnomeSelected = false;
             stopWalking();
@@ -455,13 +465,23 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             questMessageTime = 0f;
             questOfferVisible = false;
         }
+        if (!gnomeRevealed && gnomeBounds != null && map.entrance != null && letterStage == 0
+                && map.entrance.inRange(hero.x(), hero.y())) {
+            // Сохраняем действие у двери до конца сценки. Случайные клики во время неё игнорируем.
+            if (pending == null || pending.reached(hero)) {
+                route = List.of();
+                routeIndex = 0;
+            }
+            hero.faceRight();
+            cursors.show(Kind.NORMAL);
+            questMessageTime = 0f;
+            firstDrink.start();
+            drawFirstDrink();
+            return;
+        }
         float gnomeDx = hero.x() - gnomeX;
         float gnomeDy = hero.y() - gnomeY;
         float distanceSquared = gnomeDx * gnomeDx + gnomeDy * gnomeDy;
-        if (gnomeBounds != null && (gnomeOpacity > 0 || distanceSquared <= GNOME_REVEAL_RADIUS * GNOME_REVEAL_RADIUS)) {
-            gnomeOpacity = Math.min(1f, gnomeOpacity + delta * 1.65f);
-            gnomeRevealed = gnomeOpacity >= .25f;
-        }
         boolean isNearGnome = gnomeRevealed && distanceSquared <= GNOME_VOICE_RADIUS * GNOME_VOICE_RADIUS;
         if (isNearGnome && !nearGnome) gnomeVoice.play();
         nearGnome = isNearGnome;
@@ -499,9 +519,22 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         saveTimer += delta;
         saveNoticeTime = Math.max(0f, saveNoticeTime - delta);
         if (saves != null && saveTimer >= 5f) save(false);
-        if (letterStage == 0 && questMessageTime <= 0f) drawControls(overBag, overMap, overSave, overMenu);
+        if (letterStage == 0 && questMessageTime <= 0f) drawControls(overBag, overMap, overMenu);
         drawQuestMessage(overClose);
         if (letterStage > 0) drawLetter();
+    }
+
+    private void drawFirstDrink() {
+        follow();
+        float closeUp = firstDrink.closeUp();
+        gnomeOpacity = firstDrink.reveal();
+        float focusX = MathUtils.lerp(hero.x() + 16, (hero.x() + gnomeX) * .5f, gnomeOpacity);
+        float focusY = MathUtils.lerp(hero.y(), (hero.y() + gnomeY) * .5f, gnomeOpacity) + 46f;
+        camera.zoom = MathUtils.lerp(1f, .43f, closeUp);
+        camera.position.set(MathUtils.lerp(camera.position.x, focusX, closeUp),
+            MathUtils.lerp(camera.position.y, focusY, closeUp), 0);
+        drawWorld();
+        camera.zoom = 1f;
     }
 
     void drawIntro(float progress, float delta) {
@@ -724,7 +757,8 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             if (i == heroIndex) {
                 drawSceneObjects(false);
                 drawShadow(hero.x(), hero.y(), 54, 14, 0, 1f);
-                hero.render(batch);
+                if (firstDrink.active()) firstDrink.drawHero(batch, hero);
+                else hero.render(batch);
                 drawSceneObjects(true);
             }
             if (i < tiles.size()) drawTile(tiles.get(i));
@@ -1057,19 +1091,17 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         shapes.end();
     }
 
-    private void drawControls(boolean overBag, boolean overMap, boolean overSave, boolean overMenu) {
+    private void drawControls(boolean overBag, boolean overMap, boolean overMenu) {
         float x = camera.position.x - VIEW_WIDTH / 2f + 12f;
         float y = camera.position.y - VIEW_HEIGHT / 2f + 12f;
         bagButton.set(x, y, 98f, 35f);
         mapButton.set(x + 105f, y, 87f, 35f);
         menuButton.set(x + VIEW_WIDTH - 111f, y, 87f, 35f);
-        saveButton.set(menuButton.x - 138f, y, 131f, 35f);
         shapes.setProjectionMatrix(camera.combined);
         shapes.begin(ShapeRenderer.ShapeType.Filled);
         drawButton(bagButton, overBag);
         drawButton(mapButton, overMap);
         if (onMenu != null) drawButton(menuButton, overMenu);
-        if (saves != null) drawButton(saveButton, overSave);
         if (saveNoticeTime > 0) {
             shapes.setColor(.17f, .10f, .06f, 1f);
             shapes.rect(x + 345f, y, 285f, 35f);
@@ -1081,7 +1113,6 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         hudFont.draw(batch, "Рюкзак", bagButton.x + 15f, y + 25f);
         hudFont.draw(batch, "Карта", mapButton.x + 15f, y + 25f);
         if (onMenu != null) hudFont.draw(batch, "Меню", menuButton.x + 15f, y + 25f);
-        if (saves != null) hudFont.draw(batch, "Сохранить", saveButton.x, y + 25f, saveButton.width, Align.center, false);
         if (saveNoticeTime > 0) {
             if (saveFailed) hudFont.setColor(Color.SALMON);
             hudFont.draw(batch, saveFailed ? "Не удалось сохранить игру" : "Игра сохранена",
@@ -1334,6 +1365,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         if (gnomeVoice != null) gnomeVoice.dispose();
         if (binSounds != null) binSounds.dispose();
         if (manhole != null) manhole.dispose();
+        if (firstDrink != null) firstDrink.dispose();
         if (stepSound != null) stepSound.dispose();
         if (hero != null) hero.dispose();
         for (Texture texture : tmxTextures.values()) texture.dispose();

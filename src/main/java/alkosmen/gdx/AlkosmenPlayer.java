@@ -178,6 +178,7 @@ public final class AlkosmenPlayer implements Disposable {
     }
 
     void faceRight() {
+        animation.reset();
         direction = Direction.RIGHT;
     }
 

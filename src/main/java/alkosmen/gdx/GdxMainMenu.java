@@ -29,11 +29,14 @@ public final class GdxMainMenu implements Disposable {
     private final Group confirm = new Group();
     private final TextButton start;
     private final TextButton newGame;
+    private final TextButton save;
+    private final Group options = new Group();
+    private float savedTime;
     private final Label error;
     private int windowWidth, windowHeight;
 
     public GdxMainMenu(Viewport viewport, Runnable onNew, Runnable onContinue, Runnable onSceneTests,
-                       BooleanSupplier toggleMusic, Runnable onExit) {
+                       BooleanSupplier toggleMusic, BooleanSupplier onSave, Runnable onExit) {
         stage = new Stage(viewport);
         stage.addActor(home);
         stage.addActor(settings);
@@ -48,8 +51,11 @@ public final class GdxMainMenu implements Disposable {
             if (start.isVisible()) showGroup(confirm);
             else onNew.run();
         });
-        button(home, "НАСТРОЙКИ", 2, secondary, () -> showGroup(settings));
-        button(home, "ВЫХОД", 3, secondary, onExit);
+        save = button(home, "СОХРАНИТЬ", 2, secondary, null);
+        save.setVisible(false);
+        home.addActor(options);
+        button(options, "НАСТРОЙКИ", 2, secondary, () -> showGroup(settings));
+        button(options, "ВЫХОД", 3, secondary, onExit);
         start.setVisible(false);
         newGame.setStyle(primary);
         home.setY(104f);
@@ -70,6 +76,12 @@ public final class GdxMainMenu implements Disposable {
         error.setAlignment(Align.center);
         error.setBounds(70, 96, 586, 66);
         home.addActor(error);
+        onClick(save, () -> {
+            boolean ok = onSave.getAsBoolean();
+            save.setText(ok ? "СОХРАНЕНО" : "СОХРАНИТЬ");
+            savedTime = 2f;
+            showError(ok ? "" : "НЕ УДАЛОСЬ СОХРАНИТЬ ИГРУ");
+        });
 
         TextButton music = button(settings, "МУЗЫКА   ВКЛ", 0, secondary, null);
         onClick(music, () -> music.setText(toggleMusic.getAsBoolean() ? "МУЗЫКА   ВКЛ" : "МУЗЫКА   ВЫКЛ"));
@@ -113,6 +125,14 @@ public final class GdxMainMenu implements Disposable {
         error.setText(message);
     }
 
+    void showPause(boolean saved) {
+        save.setVisible(true);
+        save.setText("СОХРАНИТЬ");
+        options.setY(-104f);
+        error.setY(0);
+        showError(saved ? "" : "НЕ УДАЛОСЬ СОХРАНИТЬ ИГРУ");
+    }
+
     private TextButton button(Group group, String text, int row, TextButton.TextButtonStyle style, Runnable action) {
         TextButton button = new TextButton(text, style);
         button.setBounds(148f, 477f - row * 104f, 430f, 90f);
@@ -151,6 +171,10 @@ public final class GdxMainMenu implements Disposable {
     }
 
     public void render(float delta) {
+        if (savedTime > 0) {
+            savedTime -= delta;
+            if (savedTime <= 0) save.setText("СОХРАНИТЬ");
+        }
         stage.act(delta);
         stage.draw();
     }
