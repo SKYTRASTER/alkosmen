@@ -35,18 +35,15 @@ final class ZuevkaIntro implements Disposable {
     private final Rectangle skip = new Rectangle(1430, 857, 210, 56);
     private final Vector2 pointer = new Vector2();
     private final Music music;
-    private final float menuVolume;
     private float time;
     private boolean loaded;
     private boolean skipping;
 
-    ZuevkaIntro(Music music) {
+    ZuevkaIntro(boolean musicEnabled) {
         font.getRegion().getTexture().setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
-        this.music = music;
-        menuVolume = music == null ? 0 : music.getVolume();
+        music = musicEnabled ? Gdx.audio.newMusic(Gdx.files.internal("alkosmen/sounds/menu/zuevka_intro_8bit.ogg")) : null;
         if (music != null) {
-            music.stop();
-            music.setVolume(.45f);
+            music.setVolume(.5f);
             music.play();
         }
     }
@@ -71,11 +68,6 @@ final class ZuevkaIntro implements Disposable {
         time += delta;
         if (!loaded) time = Math.min(time, CUT - 1f);
         if (loaded && (skipping || time >= END)) return true;
-        // Уводим инструментальное вступление в тишину до удара барабанов на 9,6 с.
-        if (music != null) {
-            float elapsed = Math.max(time, music.getPosition());
-            music.setVolume(.45f * MathUtils.clamp((9.5f - elapsed) / 2.3f, 0, 1));
-        }
 
         boolean memory = time < CUT;
         if (memory) {
@@ -125,10 +117,7 @@ final class ZuevkaIntro implements Disposable {
     }
 
     @Override public void dispose() {
-        if (music != null) {
-            music.stop();
-            music.setVolume(menuVolume);
-        }
+        if (music != null) music.dispose();
         photo.dispose();
         font.dispose();
     }

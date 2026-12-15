@@ -15,6 +15,7 @@ final class FirstDrinkScene implements Disposable {
     private static final float END = 6.1f;
     private final Texture sheet = IllustrationTexture.load("alkosmen/ui/alkosmen/first_drink.png");
     private final TextureRegion[][] poses = TextureRegion.split(sheet, 384, 512);
+    private final BurpEffect burp = new BurpEffect();
     private final Sound sound = Gdx.audio.newSound(Gdx.files.internal("alkosmen/sounds/zuevka/first_drink.ogg"));
     private float time = -1f;
 
@@ -48,7 +49,7 @@ final class FirstDrinkScene implements Disposable {
     // Взял бутылку, открыл, сделал два глотка и убрал обратно в рюкзак.
     private static final float[] START = {
         .32f, .49f, .63f, 1.08f, 1.31f, 1.46f, 1.57f, 1.67f, 1.92f, 2.08f,
-        2.32f, 2.41f, 2.50f, 2.59f, 2.68f, 2.77f, 2.88f, 2.99f
+        2.32f, 2.41f, 2.50f, 2.59f, 2.68f, 2.77f, 2.88f, BurpEffect.START
     };
     private static final int[] POSE = {0, 1, 2, 3, 4, 5, 6, 7, 6, 7, 6, 5, 4, 3, 2, 1, 0, -1};
 
@@ -56,7 +57,8 @@ final class FirstDrinkScene implements Disposable {
         int pose = -1;
         for (int i = 0; i < START.length && time >= START[i]; i++) pose = POSE[i];
         if (pose < 0) {
-            hero.render(batch);
+            if (time >= BurpEffect.START) burp.draw(batch, hero, time);
+            else hero.render(batch);
             return;
         }
         // Общая точка опоры ботинок. Бутылка меняет ширину силуэта, но ноги стоят на месте.
@@ -67,6 +69,7 @@ final class FirstDrinkScene implements Disposable {
 
     @Override public void dispose() {
         sound.dispose();
+        burp.dispose();
         sheet.dispose();
     }
 }

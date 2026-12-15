@@ -392,10 +392,10 @@ public final class AlkosmenGdxGame extends ApplicationAdapter {
 
     private void newGame() {
         mainMenu.deactivate();
-        if (music != null) music.pause();
+        if (music != null) music.stop();
         if (game != null) game.dispose();
         game = new ZuevkaSectorGame(this::returnToMenu, saves);
-        intro = new ZuevkaIntro(musicEnabled ? music : null);
+        intro = new ZuevkaIntro(musicEnabled);
         mode = Mode.INTRO;
     }
 
