@@ -73,9 +73,9 @@ public final class GnomeQuestTest {
         handIn(quest, bag, 20);
 
         accept(quest, Job.CALL);
-        for (int i = 0; i < 3; i++) {
-            assert !quest.readyToReturn() && quest.inspect(Spot.MANHOLE) != null;
-        }
+        assert quest.inspect(Spot.MANHOLE).startsWith("Тук") && !quest.readyToReturn();
+        assert quest.inspect(Spot.MANHOLE).startsWith("Тук") && !quest.readyToReturn();
+        assert quest.inspect(Spot.MANHOLE).equals("Мужик из люка: Вы кто такие? Я вас не звал! Идите нахуй!");
         assert quest.inspect(Spot.MANHOLE) == null;
         handIn(quest, bag, 25);
 

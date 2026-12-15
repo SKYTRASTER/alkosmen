@@ -34,7 +34,8 @@ public final class ZuevkaSectorMapTest {
         assert layout.get("ground").equals(new Rectangle(0, 0, map.width, map.height));
         var hatch = new GnomeLandmarks(map).all().stream()
             .filter(t -> t.spot() == GnomeQuest.Spot.MANHOLE).findFirst().orElseThrow();
-        assert layout.get("manhole").contains(hatch.x(), map.height - hatch.y());
+        assert layout.get("manhole").contains(hatch.centerX(), map.height - hatch.centerY());
+        assert hatch.x() + hatch.radius() <= hatch.bounds().x : "Player obscures the manhole";
         // Возвращение от указателя к калитке с дробными координатами мыши в Full HD.
         checkRoute(map, 600.7184f, map.height - 591.84265f, 890.22f, 330.86676f);
         assert at(map, 750, 570) && at(map, 1000, 655) : "Front fence missing";

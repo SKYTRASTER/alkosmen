@@ -177,6 +177,10 @@ public final class AlkosmenPlayer implements Disposable {
         return direction;
     }
 
+    void faceRight() {
+        direction = Direction.RIGHT;
+    }
+
     static Rectangle footprint(float footX, float footY) {
         return new Rectangle(footX - BODY_WIDTH / 2f, footY - BODY_HEIGHT / 2f,
             BODY_WIDTH, BODY_HEIGHT);

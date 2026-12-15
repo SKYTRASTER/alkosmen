@@ -76,6 +76,8 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private Approach pending;
     private static final float BIN_RADIUS = 76f;
     private boolean messageAtGnome;
+    private boolean messageAtManhole;
+    private ManholeScene manhole;
     private boolean questOfferVisible;
     private final GlyphLayout messageLayout = new GlyphLayout();
     private final GlyphLayout speakerLayout = new GlyphLayout();
@@ -142,6 +144,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         bag = new ZuevkaBackpack(map.scenery());
         gnomeQuest = new GnomeQuest(bag);
         landmarks = new GnomeLandmarks(map);
+        manhole = new ManholeScene();
         if (map.layout.gnome() != null) {
             gnomeBounds = map.layout.gnome().bounds();
             gnomeX = gnomeBounds.x + gnomeBounds.width / 2f;
@@ -238,7 +241,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         } else {
             stashHitbox.set(stashX - 15f, stashY, 30f, 50f);
         }
-        boolean overDialogue = letterStage == 0 && questMessageTime > 0f && dialogueBounds.contains(mouse);
+        boolean overDialogue = letterStage == 0 && dialogueVisible() && dialogueBounds.contains(mouse);
         boolean overClose = overDialogue && dialogueClose.contains(mouse);
         boolean buttonsVisible = letterStage == 0 && questMessageTime <= 0f;
         boolean overBag = buttonsVisible && bagButton.contains(mouse);
@@ -377,6 +380,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         if (stepSound != null && hero.footfall() && (hero.x() != previousX || hero.y() != previousY)) {
             stepSound.play();
         }
+        manhole.update(delta, messageAtManhole && questMessageTime > 0f && gnomeQuest.readyToReturn());
         follow();
         Gdx.gl.glClearColor(0f, 0f, 0f, 1f);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
@@ -569,7 +573,13 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
 
     private void inspectLandmark(GnomeQuest.Spot spot) {
         String message = gnomeQuest.inspect(spot);
-        if (message != null) showMessage(message.contains(":") ? message : "Алкосмен: " + message, 5f, false);
+        if (message == null) return;
+        showMessage(message.contains(":") ? message : "Алкосмен: " + message, 5f, false);
+        if (spot == GnomeQuest.Spot.MANHOLE) {
+            messageAtManhole = true;
+            hero.faceRight();
+            manhole.knock();
+        }
     }
 
     private void drawTmxObjects() {
@@ -629,6 +639,11 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         }
         Texture texture = tmxTextures.get(path);
         if (texture == null) return;
+        if (manhole.visible() && path.endsWith("/manhole.png")) {
+            tileShadow(tile, .5f, .09f, 1.15f, .21f, 0);
+            manhole.draw(batch, texture, b.x, map.height - b.y - b.height, b.width, b.height);
+            return;
+        }
         if (tile.isFence()) {
             float slope = tile.brokenFence() ? .61f : .44f;
             float angle = MathUtils.atan2Deg(slope * b.height, b.width);
@@ -806,6 +821,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         messageX = hero.x();
         messageY = hero.y();
         messageAtGnome = atGnome;
+        messageAtManhole = false;
     }
 
     private void drawGnomeSelection() {
@@ -820,14 +836,19 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         Gdx.gl.glDisable(GL20.GL_BLEND);
     }
 
+    private boolean dialogueVisible() {
+        return questMessageTime > 0f && !(messageAtManhole && manhole.opening());
+    }
+
     private void drawQuestMessage(boolean overClose) {
-        if (questMessageTime <= 0f) return;
+        if (!dialogueVisible()) return;
         float width = viewport.getWorldWidth() - 120f;
         float height = questMessageHeight();
         float left = camera.position.x - viewport.getWorldWidth() / 2f;
         float bottom = camera.position.y - viewport.getWorldHeight() / 2f;
         float x = left + 60f;
-        float y = bottom + 25f;
+        // Люк у нижнего края карты. Оставляем его открытым для повторных кликов.
+        float y = bottom + (messageAtManhole ? 230f : 25f);
         dialogueBounds.set(x, y, width, height + 26f);
         dialogueClose.set(x + width - 68f, y + height - 46f, 36f, 36f);
         acceptButton.set(x + 50f, y + 14f, 160f, 36f);
@@ -865,6 +886,8 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         if (messageAtGnome) {
             batch.setColor(Color.WHITE);
             batch.draw(gnomePortrait, x + width - 210f, y + height - 8f, 190f, 190f);
+        } else if (messageAtManhole && manhole.visible()) {
+            manhole.drawPortrait(batch, x + width - 210f, y + height - 13f);
         }
         hudFont.setColor(Color.WHITE);
         if (questOfferVisible) {
@@ -1171,6 +1194,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     @Override public void dispose() {
         if (cursors != null) cursors.dispose();
         if (gnomeVoice != null) gnomeVoice.dispose();
+        if (manhole != null) manhole.dispose();
         if (stepSound != null) stepSound.dispose();
         if (hero != null) hero.dispose();
         for (Texture texture : tmxTextures.values()) texture.dispose();

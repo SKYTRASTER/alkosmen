@@ -37,7 +37,8 @@ final class GnomeLandmarks {
         if (map.layout.has("manhole")) {
             Rectangle hatch = map.layout.get("manhole");
             float cx = hatch.x + hatch.width / 2, cy = hatch.y + hatch.height / 2;
-            add(Spot.MANHOLE, cx, cy, hatch.width, hatch.height, cx, cy, 60);
+            // Герой стучит слева от люка, крышка отъезжает вправо.
+            add(Spot.MANHOLE, cx, cy, hatch.width, hatch.height, hatch.x - 12, cy, 12);
         }
         add(Spot.HOUSE_KEY, 1300, 397, 48, 40, 1300, 451, 54);
     }
