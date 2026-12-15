@@ -111,8 +111,12 @@ final class GnomeQuest {
         return true;
     }
 
+    boolean playingRhythm() {
+        return active && job() == Job.DRUMS && !readyToReturn();
+    }
+
     String useBin(String id) {
-        if (active && job() == Job.DRUMS && !readyToReturn()) {
+        if (playingRhythm()) {
             if (!rhythm.get(beats).equals(id)) {
                 beats = 0;
                 return "Мимо! Давай сначала.";

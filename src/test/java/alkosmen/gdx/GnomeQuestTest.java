@@ -79,15 +79,18 @@ public final class GnomeQuestTest {
         assert quest.inspect(Spot.MANHOLE) == null;
         handIn(quest, bag, 25);
 
+        assert !quest.playingRhythm();
         accept(quest, Job.DRUMS);
+        assert quest.playingRhythm();
         if (bins.size() == 3) {
             quest.useBin("bin_west");
             quest.useBin("bin_middle");
-            assert !quest.readyToReturn();
+            assert !quest.readyToReturn() && quest.playingRhythm();
             quest.useBin("bin_west");
             quest.useBin("bin_east");
             quest.useBin("bin_middle");
         } else quest.useBin(bins.getFirst().id());
+        assert !quest.playingRhythm() && quest.readyToReturn();
         handIn(quest, bag, 35);
 
         accept(quest, Job.FLAG);

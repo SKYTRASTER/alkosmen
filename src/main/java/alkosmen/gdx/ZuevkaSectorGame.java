@@ -66,6 +66,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private BitmapFont hudFont;
     private Sound bottleSound;
     private Sound gnomeVoice;
+    private BinSounds binSounds;
     private boolean nearGnome;
     private boolean gnomeRevealed;
     private float gnomeOpacity;
@@ -244,6 +245,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         declineLayout.setText(hudFont, "Отказаться");
         bottleSound = Gdx.audio.newSound(Gdx.files.internal("alkosmen/sounds/scratch_bottle.wav"));
         gnomeVoice = Gdx.audio.newSound(Gdx.files.internal("alkosmen/sounds/zuevka/gnome_phrase.ogg"));
+        binSounds = new BinSounds();
         camera = new OrthographicCamera();
         viewport = new FitViewport(VIEW_WIDTH, VIEW_HEIGHT, camera);
     }
@@ -315,6 +317,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         } else if (onMenu != null && buttonsVisible && (click && overMenu || Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE))) {
             cursors.reset();
             gnomeVoice.stop();
+            binSounds.stop();
             if (stepSound != null) stepSound.stop();
             onMenu.run();
             return;
@@ -847,7 +850,10 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     }
 
     private void searchBin(ZuevkaSectorMap.Scenery bin) {
+        boolean playingRhythm = gnomeQuest.playingRhythm();
         showMessage("Алкосмен: " + gnomeQuest.useBin(bin.id()), 4f, false);
+        if (playingRhythm) binSounds.hit(bin.id(), gnomeQuest.readyToReturn());
+        else binSounds.search();
     }
 
     private void collectStash(GnomeQuest.Bottle bottle) {
@@ -1266,6 +1272,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     @Override public void dispose() {
         if (cursors != null) cursors.dispose();
         if (gnomeVoice != null) gnomeVoice.dispose();
+        if (binSounds != null) binSounds.dispose();
         if (manhole != null) manhole.dispose();
         if (stepSound != null) stepSound.dispose();
         if (hero != null) hero.dispose();
