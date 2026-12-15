@@ -77,6 +77,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private float gnomeOpacity;
     private FirstDrinkScene firstDrink;
     private House13 house;
+    private boolean apartmentPreview;
     private Place place = Place.YARD;
     private final Vector2 porch = new Vector2();
     private boolean onStairs;
@@ -161,6 +162,13 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
 
     public ZuevkaSectorGame() {
         this(null, null);
+    }
+
+    static ZuevkaSectorGame apartmentPreview() {
+        // Отдельный герой и рюкзак, без доступа к слоту основного прохождения.
+        var scene = new ZuevkaSectorGame();
+        scene.apartmentPreview = true;
+        return scene;
     }
 
     ZuevkaSectorGame(Runnable onMenu, ZuevkaSave saves) {
@@ -271,6 +279,18 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         loading.add(this::loadInterface);
         loading.add(() -> firstDrink = new FirstDrinkScene());
         loading.add(this::loadPlayer);
+        if (apartmentPreview) loading.add(this::startApartmentPreview);
+    }
+
+    private void startApartmentPreview() {
+        bag.takeHouseKey();
+        gnomeRevealed = true;
+        gnomeOpacity = 1f;
+        if (map.entrance != null && !map.blocks(AlkosmenPlayer.footprint(map.entrance.x(), map.entrance.y()))) {
+            hero.reset(map.entrance.x(), map.entrance.y());
+        }
+        enterHouse();
+        useDoor(Door.LEFT);
     }
 
     private void queueTile(String path) {
@@ -365,7 +385,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         }
         boolean overDialogue = letterStage == 0 && dialogueVisible() && dialogueBounds.contains(mouse);
         boolean overClose = overDialogue && dialogueClose.contains(mouse);
-        boolean buttonsVisible = letterStage == 0 && questMessageTime <= 0f;
+        boolean buttonsVisible = !apartmentPreview && letterStage == 0 && questMessageTime <= 0f;
         boolean overBag = buttonsVisible && bagButton.contains(mouse);
         boolean overMap = buttonsVisible && mapButton.contains(mouse);
         boolean overMenu = onMenu != null && buttonsVisible && menuButton.contains(mouse);
@@ -416,8 +436,8 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         if (letterStage == 0 && Gdx.input.isKeyPressed(Input.Keys.S)) cameraOffsetY -= panSpeed;
         boolean keyboard = Gdx.input.isKeyPressed(Input.Keys.UP) || Gdx.input.isKeyPressed(Input.Keys.DOWN)
             || Gdx.input.isKeyPressed(Input.Keys.LEFT) || Gdx.input.isKeyPressed(Input.Keys.RIGHT);
-        boolean toggleBag = Gdx.input.isKeyJustPressed(Input.Keys.I) || (click && overBag);
-        boolean toggleMap = Gdx.input.isKeyJustPressed(Input.Keys.M) || (click && overMap);
+        boolean toggleBag = !apartmentPreview && (Gdx.input.isKeyJustPressed(Input.Keys.I) || (click && overBag));
+        boolean toggleMap = !apartmentPreview && (Gdx.input.isKeyJustPressed(Input.Keys.M) || (click && overMap));
         if (toggleBag || toggleMap) {
             stopWalking();
             keyboard = false;
@@ -547,7 +567,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         saveTimer += delta;
         saveNoticeTime = Math.max(0f, saveNoticeTime - delta);
         if (saves != null && saveTimer >= 5f) save(false);
-        if (letterStage == 0 && questMessageTime <= 0f) drawControls(overBag, overMap, overMenu);
+        if (!apartmentPreview && letterStage == 0 && questMessageTime <= 0f) drawControls(overBag, overMap, overMenu);
         drawQuestMessage(overClose);
         if (letterStage > 0) drawLetter();
     }

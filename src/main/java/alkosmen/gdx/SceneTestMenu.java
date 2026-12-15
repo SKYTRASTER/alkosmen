@@ -25,6 +25,7 @@ public final class SceneTestMenu implements Disposable {
 
     public SceneTestMenu(
         Viewport viewport,
+        Runnable onApartment,
         Runnable onNewPark,
         Runnable onNewParkTiles,
         Runnable onAlkosmen,
@@ -68,9 +69,11 @@ public final class SceneTestMenu implements Disposable {
         float x = 105f;
         float width = 390f;
         float height = 54f;
-        float gap = 12f;
+        float gap = 9f;
         float y = 600f;
 
+        addButton("Дом №13 — квартира №1", x, y, width, height, buttonStyle, onApartment);
+        y -= height + gap;
         addButton("Новый парк", x, y, width, height, buttonStyle, onNewPark);
         y -= height + gap;
         addButton("Новый парк - тайлы", x, y, width, height, buttonStyle, onNewParkTiles);
@@ -151,7 +154,7 @@ public final class SceneTestMenu implements Disposable {
                 "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz" +
                 "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ" +
                 "абвгдеёжзийклмнопрстуфхцчшщъыьэюя" +
-                "0123456789 -_.,!?";
+                "0123456789 №—-_.,!?";
             BitmapFont result = generator.generateFont(parameter);
             generator.dispose();
             return result;

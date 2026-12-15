@@ -110,6 +110,7 @@ public final class AlkosmenGdxGame extends ApplicationAdapter {
 
         sceneTestMenu = new SceneTestMenu(
             viewport,
+            () -> pendingStart = () -> launchSceneTest(ZuevkaSectorGame.apartmentPreview()),
             () -> launchSceneTest(new NewParkGame()),
             () -> launchSceneTest(new NewParkTileGame()),
             () -> launchSceneTest(new AlkosmenWalkTest()),
@@ -159,21 +160,18 @@ public final class AlkosmenGdxGame extends ApplicationAdapter {
 
         renderMenuBackdrop();
 
-        if (mode == Mode.MAIN_MENU) {
-            mainMenu.render(Gdx.graphics.getDeltaTime());
-            // Первый игровой кадр рисуем после сброса клика по кнопке старта.
-            if (pendingStart != null) {
-                Runnable action = pendingStart;
-                pendingStart = null;
-                action.run();
-            } else if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE) && !mainMenu.closeSubmenu()) {
+        if (mode == Mode.MAIN_MENU) mainMenu.render(Gdx.graphics.getDeltaTime());
+        else sceneTestMenu.render(Gdx.graphics.getDeltaTime());
+        // Клик по кнопке запуска не должен задавать герою маршрут.
+        if (pendingStart != null) {
+            Runnable action = pendingStart;
+            pendingStart = null;
+            action.run();
+        } else if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
+            if (mode == Mode.SCENE_TEST_MENU) showMainMenu();
+            else if (!mainMenu.closeSubmenu()) {
                 if (game != null) continueGame();
                 else Gdx.app.exit();
-            }
-        } else {
-            sceneTestMenu.render(Gdx.graphics.getDeltaTime());
-            if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
-                showMainMenu();
             }
         }
     }
