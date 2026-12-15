@@ -70,6 +70,10 @@ public final class ObjectiveHud implements Disposable {
     }
 
     public static BitmapFont createRussianFont() {
+        return createRussianFont(22);
+    }
+
+    public static BitmapFont createRussianFont(int size) {
         String[] candidates = {
             "C:/Windows/Fonts/segoeui.ttf",
             "C:/Windows/Fonts/arial.ttf",
@@ -82,7 +86,7 @@ public final class ObjectiveHud implements Disposable {
             }
             FreeTypeFontGenerator generator = new FreeTypeFontGenerator(Gdx.files.absolute(path));
             FreeTypeFontGenerator.FreeTypeFontParameter parameters = new FreeTypeFontGenerator.FreeTypeFontParameter();
-            parameters.size = 22;
+            parameters.size = size;
             parameters.characters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz" +
                 "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ" +
                 "абвгдеёжзийклмнопрстуфхцчшщъыьэюя" +

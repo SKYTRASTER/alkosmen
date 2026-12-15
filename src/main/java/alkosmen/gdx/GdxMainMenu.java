@@ -36,7 +36,7 @@ public final class GdxMainMenu implements Disposable {
 
         var primary = style(true);
         var secondary = style(false);
-        start = button(home, "НАЧАТЬ ИГРУ", 0, primary, onStart);
+        start = button(home, "НОВАЯ ИГРА", 0, primary, onStart);
         button(home, "НАСТРОЙКИ", 1, secondary, () -> showSettings(true));
         button(home, "ВЫХОД", 2, secondary, onExit);
 

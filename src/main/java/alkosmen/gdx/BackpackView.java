@@ -57,13 +57,30 @@ final class BackpackView {
             batch.draw(bottle, x + 51, top - 301, 20, 49);
             batch.setColor(Color.WHITE);
         }
-        batch.draw(gnome, x + 33, y + 49, 78, 78);
         font.setColor(PAPER);
         font.getData().setScale(1.28f);
         font.draw(batch, "Рюкзак", x + 28, top - 20);
         font.getData().setScale(1f);
         font.setColor(GOLD);
         font.draw(batch, bag.rubles() + " руб.", x + w - 171, top - 24);
+        if (gnome == null) {
+            row(batch, font, x, top - 100, "Бутылка", bag.bottles(), "");
+            row(batch, font, x, top - 178, "Ключ от дома №13", 0, "Куда же я его дел?");
+            row(batch, font, x, top - 256, "Пустая бутылка", bag.empties(), "");
+            font.setColor(PAPER);
+            font.draw(batch, "Подойди к дому №13", x + 43, y + 93);
+        } else {
+            drawQuest(batch, font, gnome, bag, quest, x, y, top);
+        }
+        font.setColor(PAPER);
+        font.draw(batch, "Обыскано баков   " + bag.searchedCount() + "/" + bag.binCount(), x + 395, y + 93);
+        font.setColor(Color.WHITE);
+        batch.end();
+    }
+
+    private static void drawQuest(SpriteBatch batch, BitmapFont font, Texture gnome, ZuevkaBackpack bag,
+                                  GnomeQuest quest, float x, float y, float top) {
+        batch.draw(gnome, x + 33, y + 49, 78, 78);
         row(batch, font, x, top - 100, "Заначка гнома", bag.bottles(),
             quest.completed() > 0 ? "Обе бутылки возвращены гному" : "Собери обе бутылки и верни гному");
         row(batch, font, x, top - 178, "Ключ от дома №13", bag.hasHouseKey() ? 1 : 0,
@@ -76,13 +93,10 @@ final class BackpackView {
         font.draw(batch, "Гном", x + 119, y + 110);
         font.setColor(PAPER);
         font.draw(batch, quest.reputation(), x + 119, y + 79);
-        font.draw(batch, "Обыскано баков   " + bag.searchedCount() + "/" + bag.binCount(), x + 395, y + 93);
         font.getData().setScale(.76f);
         font.setColor(DIM);
         font.draw(batch, "Поручения гнома   " + quest.completed() + "/7", x + 28, y + 29);
         font.getData().setScale(1f);
-        font.setColor(Color.WHITE);
-        batch.end();
     }
 
     private static void row(SpriteBatch batch, BitmapFont font, float x, float y,

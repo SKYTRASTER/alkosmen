@@ -30,6 +30,7 @@ public final class AlkosmenGdxGame extends ApplicationAdapter {
 
     private enum Mode {
         MAIN_MENU,
+        INTRO,
         PLAYING,
         SCENE_TEST_MENU,
         ACTIVE_SCENE_TEST
@@ -44,6 +45,7 @@ public final class AlkosmenGdxGame extends ApplicationAdapter {
     private ApplicationAdapter activeSceneTest;
     private Mode mode = Mode.MAIN_MENU;
     private ZuevkaSectorGame game;
+    private ZuevkaIntro intro;
     private boolean startRequested;
 
     private Texture background;
@@ -122,6 +124,15 @@ public final class AlkosmenGdxGame extends ApplicationAdapter {
 
     @Override
     public void render() {
+        if (mode == Mode.INTRO) {
+            if (intro.render(game, viewport, batch, shapes)) {
+                intro.dispose();
+                intro = null;
+                mainMenu.enableContinue();
+                enterGame();
+            }
+            return;
+        }
         if (mode == Mode.PLAYING) {
             game.render();
             return;
@@ -365,9 +376,14 @@ public final class AlkosmenGdxGame extends ApplicationAdapter {
                 showMainMenu();
                 resumeMenuMusic();
             });
-            game.create();
-            mainMenu.enableContinue();
+            intro = new ZuevkaIntro(musicEnabled ? music : null);
+            mode = Mode.INTRO;
+            return;
         }
+        enterGame();
+    }
+
+    private void enterGame() {
         game.resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
         mode = Mode.PLAYING;
     }
@@ -382,7 +398,7 @@ public final class AlkosmenGdxGame extends ApplicationAdapter {
     @Override
     public void resize(int width, int height) {
         viewport.update(width, height, true);
-        if (mode == Mode.PLAYING) game.resize(width, height);
+        if (mode == Mode.PLAYING || (intro != null && intro.loaded())) game.resize(width, height);
 
         if (mainMenu != null) {
             mainMenu.resize(width, height);
@@ -423,6 +439,7 @@ public final class AlkosmenGdxGame extends ApplicationAdapter {
         for (Texture frame : ebobo) dispose(frame);
         dispose(eboboFront);
         dispose(logo);
+        dispose(intro);
         if (game != null) game.dispose();
         if (shuffle != null) shuffle.dispose();
         dispose(music);

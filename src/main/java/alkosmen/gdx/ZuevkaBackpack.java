@@ -40,7 +40,7 @@ final class ZuevkaBackpack {
         Find find = bins.remove(id);
         if (find == null) return "Тут я уже копался. Второй раз мусор не родится.";
         return switch (find) {
-            case TAG -> "Жестяная бирка с цифрой 13. Покажу гному.";
+            case TAG -> "Жестяная бирка с цифрой 13. Прямо как номер моего дома.";
             case CASH -> {
                 rubles += 15;
                 yield "Опа, 15 рублей! А говорят, денег в мусоре нет.";
