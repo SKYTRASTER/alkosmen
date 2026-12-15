@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<map version="1.10" tiledversion="1.12.2" orientation="orthogonal" renderorder="right-down" width="1672" height="941" tilewidth="1" tileheight="1" infinite="0" nextlayerid="17" nextobjectid="54">
+<map version="1.10" tiledversion="1.12.2" orientation="orthogonal" renderorder="right-down" width="1672" height="941" tilewidth="1" tileheight="1" infinite="0" nextlayerid="17" nextobjectid="55">
  <tileset firstgid="1" name="zuevka" tilewidth="1774" tileheight="1163" tilecount="7" columns="0" objectalignment="bottomleft">
   <tile id="0">
    <image source="fence_rear.png" width="1774" height="887"/>
@@ -79,6 +79,7 @@
  <objectgroup id="7" name="Забор спереди">
   <object id="19" gid="39" x="857.581" y="673.86" width="417.573" height="230.693"/>
   <object id="17" gid="35" x="1138.43" y="607.427" width="418.691" height="228.456"/>
+  <object id="54" name="childhood_bicycle" gid="40" x="720" y="524" width="94" height="94" rotation="24"/>
   <object id="27" gid="2147483686" x="408.356" y="557.614" width="527.802" height="158.586" rotation="9.75208"/>
   <object id="21" gid="2147483684" x="71.2156" y="460.141" width="595.017" height="152.254" rotation="9.06032"/>
  </objectgroup>

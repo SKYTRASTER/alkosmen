@@ -456,10 +456,12 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     void drawIntro(float progress, float delta) {
         smokeTime += delta;
         follow();
-        Rectangle house = map.layout.get("house");
-        float cx = house.x + house.width / 2;
-        float cy = map.height - house.y - house.height * .68f;
-        camera.zoom = MathUtils.lerp(.74f, 1, progress);
+        // На реплике про забор показываем тот самый велосипед, затем отъезжаем к герою.
+        boolean bikeVisible = map.layout.has("childhood_bicycle");
+        Rectangle focus = map.layout.get(bikeVisible ? "childhood_bicycle" : "house");
+        float cx = focus.x + focus.width / 2;
+        float cy = map.height - focus.y - focus.height * .68f;
+        camera.zoom = MathUtils.lerp(bikeVisible ? .42f : .74f, 1, progress);
         camera.position.set(MathUtils.lerp(cx, camera.position.x, progress),
             MathUtils.lerp(cy, camera.position.y, progress), 0);
         drawWorld();
