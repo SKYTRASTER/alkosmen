@@ -1,8 +1,15 @@
 package alkosmen.gdx.render;
 
+import java.io.IOException;
+import java.util.Arrays;
+import java.util.HashSet;
+import javax.imageio.ImageIO;
+
 /** Standalone regression checks: run with java -ea, no graphics context required. */
 public final class WalkCycleTest {
-    public static void main(String[] args) {
+    public static void main(String[] args) throws IOException {
+        checkWalkSheets();
+        checkFootfalls();
         WalkCycle at30Fps = new WalkCycle(6);
         WalkCycle at120Fps = new WalkCycle(6);
         for (int i = 0; i < 15; i++) at30Fps.advance(135f / 30f, 122.4f);
@@ -45,5 +52,50 @@ public final class WalkCycleTest {
             // Expected.
         }
         System.out.println("WalkCycle checks passed");
+    }
+
+    private static void checkFootfalls() {
+        for (int fps : new int[]{30, 60, 120}) {
+            WalkCycle cycle = new WalkCycle(24, 6);
+            int strikes = 0;
+            for (int i = 0; i < fps; i++) {
+                cycle.update(1f / fps, 120f / fps, 60f);
+                if (cycle.footfall()) strikes++;
+            }
+            assert strikes == 4 : "Two strides must produce four steps at " + fps;
+            assert cycle.frameIndex() == 1 : "Gait changed with frame rate";
+            for (int i = 0; i < fps * 3; i++) {
+                cycle.update(1f / fps, 0, 60f);
+                assert !cycle.footfall() && !cycle.moving();
+                assert cycle.idleFrameIndex() < 6 : "Idle used a walking frame";
+            }
+        }
+        var cycle = new WalkCycle(24, 6);
+        for (int i = 0; i < 24; i++) {
+            cycle.update(1f / 60, 1, 24);
+            assert cycle.frameIndex() == (i + 2) % 24 : "Skipped walking frame " + i;
+            assert cycle.footfall() == (cycle.frameIndex() == 6 || cycle.frameIndex() == 18);
+        }
+    }
+
+    private static void checkWalkSheets() throws IOException {
+        int w = AlkosmenWalkAnimation.WIDTH, h = AlkosmenWalkAnimation.HEIGHT;
+        int columns = AlkosmenWalkAnimation.COLUMNS;
+        for (var facing : AlkosmenWalkAnimation.Facing.values()) {
+            var sheet = ImageIO.read(WalkCycleTest.class.getResource("/" + facing.walkPath()));
+            assert sheet.getWidth() == w * columns && sheet.getHeight() == h * 3;
+            var hashes = new HashSet<Integer>();
+            for (int i = 0; i < AlkosmenWalkAnimation.WALK_FRAMES; i++) {
+                int[] pixels = sheet.getRGB(i % columns * w, i / columns * h, w, h, null, 0, w);
+                assert hashes.add(Arrays.hashCode(pixels)) : facing + " duplicate frame " + i;
+                int bottom = -1;
+                for (int p = 0; p < pixels.length; p++) {
+                    if ((pixels[p] >>> 24) <= 12) continue;
+                    bottom = p / w;
+                    assert p % w >= 8 && p % w < w - 8 && bottom >= 8 : facing + " cropped frame " + i;
+                }
+                assert bottom >= 346 && bottom < h - 8 : facing + " feet off baseline " + i;
+            }
+        }
     }
 }

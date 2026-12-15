@@ -10,45 +10,47 @@ import com.badlogic.gdx.utils.Disposable;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Shared approved Alkosmen frames and ground anchor for the player and New Park. */
+/** Shared Alkosmen animation for Zuevka, New Park and the walk preview. */
 public final class AlkosmenWalkAnimation implements Disposable {
-    private static final int FRAME_COUNT = 6;
-    private static final String BASE_PATH = "alkosmen/ui/alkosmen";
-
-    // Neutral frames divide the alternating steps in the frontal walk.
-    private static final String[] FRONT_WALK_SEQUENCE = {
-        "idle_front/00.png",
-        "walk_front/01.png",
-        "walk_front/02.png",
-        "idle_front/03.png",
-        "walk_front/03.png",
-        "walk_front/04.png"
-    };
+    static final int COLUMNS = 8, WALK_FRAMES = 24, IDLE_FRAMES = 6;
+    static final int WIDTH = 256, HEIGHT = 384;
+    static final float STRIDE = .64f;
+    static final String BASE_PATH = "alkosmen/ui/alkosmen";
+    // All poses share one pelvis axis and ground plane. Swinging limbs must not recenter the body.
+    private static final CharacterRenderMetrics.FrameMetrics WALK_ANCHOR =
+        new CharacterRenderMetrics.FrameMetrics(WIDTH, HEIGHT, 0, 20, WIDTH, 340, 360);
 
     private final List<Texture> textures = new ArrayList<>();
-    private final TextureRegion[][] walkFrames = new TextureRegion[Facing.values().length][FRAME_COUNT];
-    private final TextureRegion[][] idleFrames = new TextureRegion[Facing.values().length][FRAME_COUNT];
-    private final CharacterRenderMetrics.FrameMetrics[][] walkMetrics =
-        new CharacterRenderMetrics.FrameMetrics[Facing.values().length][FRAME_COUNT];
+    private final TextureRegion[][] walk = new TextureRegion[Facing.values().length][WALK_FRAMES];
+    private final TextureRegion[][] idle = new TextureRegion[Facing.values().length][IDLE_FRAMES];
     private final CharacterRenderMetrics.FrameMetrics[][] idleMetrics =
-        new CharacterRenderMetrics.FrameMetrics[Facing.values().length][FRAME_COUNT];
-    private final WalkCycle cycle = new WalkCycle(FRAME_COUNT);
+        new CharacterRenderMetrics.FrameMetrics[Facing.values().length][IDLE_FRAMES];
+    private final WalkCycle cycle = new WalkCycle(WALK_FRAMES, IDLE_FRAMES);
 
     public AlkosmenWalkAnimation() {
         try {
             for (Facing facing : Facing.values()) {
                 int row = facing.ordinal();
-                for (int frame = 0; frame < FRAME_COUNT; frame++) {
-                    Pixmap idle = new Pixmap(Gdx.files.internal(idlePath(facing, frame)));
-                    String walkingPath = walkPath(facing, frame);
-                    if (walkingPath != null) {
-                        register(new Pixmap(Gdx.files.internal(walkingPath)),
-                            walkFrames, walkMetrics, row, frame);
-                    }
-                    register(idle, idleFrames, idleMetrics, row, frame);
-                    if (walkingPath == null) {
-                        walkFrames[row][frame] = idleFrames[row][frame];
-                        walkMetrics[row][frame] = idleMetrics[row][frame];
+                String path = facing.walkPath();
+                Texture sheet = IllustrationTexture.load(path);
+                textures.add(sheet);
+                if (sheet.getWidth() != WIDTH * COLUMNS || sheet.getHeight() != HEIGHT * (WALK_FRAMES / COLUMNS)) {
+                    throw new IllegalStateException("Unexpected walk sheet size: " + path);
+                }
+                for (int i = 0; i < WALK_FRAMES; i++) {
+                    walk[row][i] = new TextureRegion(sheet, i % COLUMNS * WIDTH, i / COLUMNS * HEIGHT, WIDTH, HEIGHT);
+                }
+                for (int i = 0; i < IDLE_FRAMES; i++) {
+                    String file = BASE_PATH + "/idle_" + facing.view + "/0" + i + ".png";
+                    Pixmap pixels = new Pixmap(Gdx.files.internal(file));
+                    try {
+                        idleMetrics[row][i] = CharacterRenderMetrics.scan(
+                            pixels, 0, 0, pixels.getWidth(), pixels.getHeight());
+                        Texture texture = IllustrationTexture.load(pixels);
+                        textures.add(texture);
+                        idle[row][i] = new TextureRegion(texture);
+                    } finally {
+                        pixels.dispose();
                     }
                 }
             }
@@ -58,81 +60,39 @@ public final class AlkosmenWalkAnimation implements Disposable {
         }
     }
 
-    private static String idlePath(Facing facing, int frame) {
-        String directory = switch (facing) {
-            case LEFT -> "idle_left";
-            case RIGHT -> "idle_right";
-            case UP -> "idle_back";
-            case DOWN -> "idle_front";
-        };
-        return String.format("%s/%s/%02d.png", BASE_PATH, directory, frame);
-    }
-
-    private static String walkPath(Facing facing, int frame) {
-        if (facing == Facing.DOWN) {
-            return BASE_PATH + "/" + FRONT_WALK_SEQUENCE[frame];
-        }
-        if (frame != 1 && frame != 4) {
-            return null;
-        }
-        return BASE_PATH + switch (facing) {
-            case LEFT -> "/walk_generated_left/step.png";
-            case RIGHT -> "/walk_generated_right/step.png";
-            case UP -> frame == 1 ? "/walk_generated_back/step1.png" : "/walk_generated_back/step2.png";
-            case DOWN -> throw new IllegalStateException("Front walk already handled");
-        };
-    }
-
-    private void register(Pixmap pixels, TextureRegion[][] frames,
-                          CharacterRenderMetrics.FrameMetrics[][] metrics,
-                          int row, int frame) {
-        try {
-            metrics[row][frame] = CharacterRenderMetrics.scan(
-                pixels, 0, 0, pixels.getWidth(), pixels.getHeight());
-            Texture texture = IllustrationTexture.load(pixels);
-            textures.add(texture);
-            frames[row][frame] = new TextureRegion(texture);
-        } finally {
-            pixels.dispose();
-        }
-    }
-
-    /** One complete six-frame step cycle corresponds to 0.72 character heights. */
     public void update(float delta, float actualDistance, float visibleHeight) {
-        cycle.update(delta, actualDistance, visibleHeight * 0.72f);
+        cycle.update(delta, actualDistance, visibleHeight * STRIDE);
     }
 
-    public boolean moving() {
-        return cycle.moving();
-    }
-
-    public void reset() {
-        cycle.reset();
-    }
+    public boolean moving() { return cycle.moving(); }
+    public boolean footfall() { return cycle.footfall(); }
+    public void reset() { cycle.reset(); }
 
     public CharacterRenderMetrics.Placement draw(
         SpriteBatch batch, Facing facing, boolean moving,
         float footX, float footY, float visibleHeight
     ) {
         int row = facing.ordinal();
-        int column = moving ? cycle.frameIndex() : cycle.idleFrameIndex();
-        TextureRegion[][] frames = moving ? walkFrames : idleFrames;
-        CharacterRenderMetrics.FrameMetrics[][] metrics = moving ? walkMetrics : idleMetrics;
-        // Normalize the opaque silhouette instead of the PNG canvas.
-        // The correct left/right profiles already exist; no mirroring.
-        return CharacterRenderMetrics.draw(batch, frames[row][column], metrics[row][column],
+        if (moving) {
+            return CharacterRenderMetrics.draw(batch, walk[row][cycle.frameIndex()], WALK_ANCHOR,
+                footX, footY, visibleHeight, false);
+        }
+        int i = cycle.idleFrameIndex();
+        return CharacterRenderMetrics.draw(batch, idle[row][i], idleMetrics[row][i],
             footX, footY, visibleHeight, false);
     }
 
     @Override
     public void dispose() {
-        for (Texture texture : textures) {
-            texture.dispose();
-        }
+        for (Texture texture : textures) texture.dispose();
         textures.clear();
     }
 
     public enum Facing {
-        LEFT, RIGHT, UP, DOWN
+        LEFT("left"), RIGHT("right"), UP("back"), DOWN("front");
+
+        private final String view;
+        Facing(String view) { this.view = view; }
+        String walkPath() { return BASE_PATH + "/walk_cycle/" + view + ".png"; }
     }
 }

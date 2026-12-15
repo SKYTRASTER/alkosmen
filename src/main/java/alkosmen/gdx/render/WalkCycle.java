@@ -4,15 +4,23 @@ package alkosmen.gdx.render;
 public final class WalkCycle {
     private static final float IDLE_FRAME_SECONDS = 0.2f;
     private final int frameCount;
-    private float phase;
+    private final int idleFrameCount;
+    private double phase;
     private float idleTime;
     private boolean moving;
+    private boolean footfall;
+    private boolean rested = true;
 
     public WalkCycle(int frameCount) {
-        if (frameCount < 1) {
+        this(frameCount, frameCount);
+    }
+
+    public WalkCycle(int frameCount, int idleFrameCount) {
+        if (frameCount < 1 || idleFrameCount < 1) {
             throw new IllegalArgumentException("Frame count must be positive");
         }
         this.frameCount = frameCount;
+        this.idleFrameCount = idleFrameCount;
     }
 
     public void advance(float distance, float cycleDistance) {
@@ -23,44 +31,58 @@ public final class WalkCycle {
         if (distance <= 0.0001f) {
             return;
         }
-        phase = (phase + distance / cycleDistance) % 1f;
+        phase = (phase + (double) distance / cycleDistance) % 1.0;
     }
 
     /** Advance one visible frame on a fresh directional key press. */
     public void step() {
-        phase = (frameIndex() + 1) % frameCount / (float) frameCount;
+        phase = (frameIndex() + 1) % frameCount / (double) frameCount;
     }
 
     public int frameIndex() {
-        return Math.min(frameCount - 1, (int) (phase * frameCount));
+        // Floating-point error can leave the last step just below a whole cycle.
+        return (int) (phase * frameCount + 1e-7) % frameCount;
     }
 
     public void update(float delta, float distance, float cycleDistance) {
+        footfall = false;
         if (distance > 0.0001f) {
-            if (moving) {
-                advance(distance, cycleDistance);
-            } else {
+            if (rested) {
+                phase = 0;
                 step();
+                rested = false;
             }
+            // The feet pass each other at phase zero. Heel strikes are at 1/4 and 3/4.
+            int previous = supportFoot();
+            advance(distance, cycleDistance);
+            footfall = previous != supportFoot() || distance >= cycleDistance * .5f;
             idleTime = 0f;
             moving = true;
         } else if (moving) {
             // The first stopped frame always uses the neutral directional pose.
             moving = false;
         } else {
-            idleTime = (idleTime + Math.max(0f, delta)) % (frameCount * IDLE_FRAME_SECONDS);
+            idleTime += Math.max(0f, delta);
+            if (idleTime >= IDLE_FRAME_SECONDS) rested = true;
+            idleTime %= idleFrameCount * IDLE_FRAME_SECONDS;
         }
     }
+
+    private int supportFoot() { return (int) (phase * 2 + .5 + 1e-7) % 2; }
+
+    public boolean footfall() { return footfall; }
 
     public boolean moving() {
         return moving;
     }
 
     public int idleFrameIndex() {
-        return Math.min(frameCount - 1, (int) (idleTime / IDLE_FRAME_SECONDS));
+        return Math.min(idleFrameCount - 1, (int) (idleTime / IDLE_FRAME_SECONDS));
     }
 
     public void reset() {
+        rested = true;
+        footfall = false;
         phase = 0f;
         idleTime = 0f;
         moving = false;

@@ -33,7 +33,6 @@ import alkosmen.gdx.ui.ObjectiveHud;
 public final class ZuevkaSectorGame extends ApplicationAdapter {
     private static final float VIEW_WIDTH = 1000f;
     private static final float VIEW_HEIGHT = 562.5f;
-    private static final float STEP_INTERVAL = .36f;
     private float gnomeX, gnomeY;
     private Rectangle gnomeBounds;
     private static final float GNOME_VOICE_RADIUS = 95f;
@@ -117,7 +116,6 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private final List<TextureRegion> spriteRegions = new ArrayList<>();
     private AlkosmenPlayer hero;
     private SoundEffectPlayer stepSound;
-    private float stepTimer;
     private float cameraOffsetX;
     private float cameraOffsetY;
     private ZuevkaSectorMap map;
@@ -376,17 +374,8 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         } else if (routeIndex >= route.size()) {
             pending = null;
         }
-        if (stepSound != null) {
-            if (hero.x() != previousX || hero.y() != previousY) {
-                stepTimer -= delta;
-                if (stepTimer <= 0f) {
-                    stepSound.play();
-                    stepTimer = STEP_INTERVAL;
-                }
-            } else if (stepTimer > 0f) {
-                stepSound.stop();
-                stepTimer = 0f;
-            }
+        if (stepSound != null && hero.footfall() && (hero.x() != previousX || hero.y() != previousY)) {
+            stepSound.play();
         }
         follow();
         Gdx.gl.glClearColor(0f, 0f, 0f, 1f);

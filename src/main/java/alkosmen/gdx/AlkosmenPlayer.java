@@ -145,6 +145,10 @@ public final class AlkosmenPlayer implements Disposable {
         return y;
     }
 
+    public boolean footfall() {
+        return animation.footfall();
+    }
+
     public float speed() {
         return speed;
     }
