@@ -40,6 +40,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private static final float GNOME_VOICE_RADIUS = 95f;
     private static final float STASH_RADIUS = 65f;
     private static final float MAIL_RADIUS = 67f;
+    private static final String GNOME_FLAG = ZuevkaSectorMap.BASE + "gnome_flag.png";
     private static final float MESSAGE_CLOSE_DISTANCE = 45f;
     private record SceneLayer(String id, String file, float x, float imageY, float width, float height) { }
     private static final List<SceneLayer> DEFAULT_YARD_LAYERS = List.of(
@@ -235,6 +236,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         for (var tile : map.layout.sceneTiles()) {
             queueTile(tile.image());
         }
+        queueTile(GNOME_FLAG);
         for (int i = 0; i < 8; i++) {
             String path = ZuevkaSectorMap.BASE + "smoke_frame_" + i + ".png";
             if (Gdx.files.internal(path).exists()) queueTile(path);
@@ -710,16 +712,6 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
                 }
                 drawGlint(x, y + 7f);
             }
-            if (target.spot() == GnomeQuest.Spot.SIGN && gnomeQuest.flagRaised()) {
-                float tip = y - 46f + MathUtils.sin(smokeTime * 4f) * 3f;
-                shapes.setProjectionMatrix(camera.combined);
-                shapes.begin(ShapeRenderer.ShapeType.Filled);
-                shapes.setColor(.58f, .11f, .06f, 1f);
-                shapes.triangle(x, y - 38, x, y - 62, x + 42, tip - 2);
-                shapes.setColor(1f, .85f, .57f, 1f);
-                shapes.triangle(x, y - 36, x, y - 58, x + 41, tip);
-                shapes.end();
-            }
         }
     }
 
@@ -820,7 +812,28 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         batch.setColor(1f, 1f, 1f, tile.opacity() * (tile == map.layout.gnome() ? gnomeOpacity : 1f));
         batch.draw(region, b.x, map.height - b.y - b.height, 0, 0,
             b.width, b.height, 1f, 1f, -tile.rotation());
+        if (path.endsWith("/street_sign_tile.png") && gnomeQuest.flagRaised()) {
+            drawGnomeFlag(tile);
+        }
         batch.setColor(Color.WHITE);
+    }
+
+    private void drawGnomeFlag(ZuevkaLayout.SceneTile sign) {
+        Texture flag = tmxTextures.get(GNOME_FLAG);
+        Rectangle b = sign.bounds();
+        // Крепление на стойке под объявлением «ПИВО», с учётом поворота тайла в Tiled.
+        float dx = b.width * .5f, dy = b.height * (sign.flipY() ? .55f : .45f);
+        float cos = MathUtils.cosDeg(sign.rotation()), sin = MathUtils.sinDeg(sign.rotation());
+        float x = b.x + dx * cos + dy * sin;
+        float y = map.height - b.y - b.height + dy * cos - dx * sin;
+        float width = b.width * .36f, height = width * flag.getHeight() / flag.getWidth();
+        // Узел остаётся на месте, свободный край покачивается на ветру.
+        float knotX = width * .15f, knotY = height * .79f;
+        float sway = -7f + 3f * MathUtils.sin(smokeTime * 2.4f) + MathUtils.sin(smokeTime * 4.1f);
+        if (sign.flipX() != sign.flipY()) sway = -sway;
+        batch.draw(flag, x - knotX, y - knotY, knotX, knotY, width, height,
+            sign.flipX() ? -1f : 1f, sign.flipY() ? -1f : 1f, sway - sign.rotation(),
+            0, 0, flag.getWidth(), flag.getHeight(), false, false);
     }
 
     private boolean fenceInFront(ZuevkaLayout.SceneTile tile) {
