@@ -18,6 +18,8 @@ import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.utils.Disposable;
 import com.badlogic.gdx.utils.viewport.FitViewport;
 import com.badlogic.gdx.utils.viewport.Viewport;
+import java.io.IOException;
+import java.nio.file.Path;
 
 public final class AlkosmenGdxGame extends ApplicationAdapter {
     private static final float WORLD_WIDTH = 1672f;
@@ -46,7 +48,16 @@ public final class AlkosmenGdxGame extends ApplicationAdapter {
     private Mode mode = Mode.MAIN_MENU;
     private ZuevkaSectorGame game;
     private ZuevkaIntro intro;
-    private boolean startRequested;
+    private final ZuevkaSave saves;
+    private Runnable pendingStart;
+
+    public AlkosmenGdxGame() {
+        this(ZuevkaSave.defaultFile());
+    }
+
+    AlkosmenGdxGame(Path saveFile) {
+        saves = new ZuevkaSave(saveFile);
+    }
 
     private Texture background;
     private Texture logo;
@@ -89,7 +100,8 @@ public final class AlkosmenGdxGame extends ApplicationAdapter {
 
         mainMenu = new GdxMainMenu(
             viewport,
-            () -> startRequested = true,
+            () -> pendingStart = this::newGame,
+            () -> pendingStart = this::continueGame,
             this::showSceneTests,
             this::toggleMusic,
             Gdx.app::exit
@@ -108,6 +120,7 @@ public final class AlkosmenGdxGame extends ApplicationAdapter {
             this::showMainMenu
         );
 
+        if (saves.exists()) mainMenu.enableContinue();
         mainMenu.activate();
     }
 
@@ -130,6 +143,7 @@ public final class AlkosmenGdxGame extends ApplicationAdapter {
                 intro = null;
                 mainMenu.enableContinue();
                 enterGame();
+                game.save(false);
             }
             return;
         }
@@ -147,11 +161,12 @@ public final class AlkosmenGdxGame extends ApplicationAdapter {
         if (mode == Mode.MAIN_MENU) {
             mainMenu.render(Gdx.graphics.getDeltaTime());
             // Первый игровой кадр рисуем после сброса клика по кнопке старта.
-            if (startRequested) {
-                startRequested = false;
-                startOrResumeGame();
-            } else if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE) && !mainMenu.closeSettings()) {
-                if (game != null) startOrResumeGame();
+            if (pendingStart != null) {
+                Runnable action = pendingStart;
+                pendingStart = null;
+                action.run();
+            } else if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE) && !mainMenu.closeSubmenu()) {
+                if (game != null) continueGame();
                 else Gdx.app.exit();
             }
         } else {
@@ -368,18 +383,38 @@ public final class AlkosmenGdxGame extends ApplicationAdapter {
         }
     }
 
-    private void startOrResumeGame() {
+    private void returnToMenu() {
+        mainMenu.showError(game.save(false) ? "" : "НЕ УДАЛОСЬ СОХРАНИТЬ ИГРУ");
+        showMainMenu();
+        resumeMenuMusic();
+    }
+
+    private void newGame() {
         mainMenu.deactivate();
         if (music != null) music.pause();
+        if (game != null) game.dispose();
+        game = new ZuevkaSectorGame(this::returnToMenu, saves);
+        intro = new ZuevkaIntro(musicEnabled ? music : null);
+        mode = Mode.INTRO;
+    }
+
+    private void continueGame() {
         if (game == null) {
-            game = new ZuevkaSectorGame(() -> {
-                showMainMenu();
-                resumeMenuMusic();
-            });
-            intro = new ZuevkaIntro(musicEnabled ? music : null);
-            mode = Mode.INTRO;
-            return;
+            var loaded = new ZuevkaSectorGame(this::returnToMenu, saves);
+            try {
+                var state = saves.read();
+                loaded.create();
+                loaded.restore(state);
+                game = loaded;
+            } catch (IOException | RuntimeException e) {
+                loaded.dispose();
+                Gdx.app.error("Zuevka", "Не удалось открыть сохранение", e);
+                mainMenu.showError("НЕ УДАЛОСЬ ЗАГРУЗИТЬ СОХРАНЕНИЕ");
+                return;
+            }
         }
+        mainMenu.deactivate();
+        if (music != null) music.pause();
         enterGame();
     }
 
@@ -413,7 +448,10 @@ public final class AlkosmenGdxGame extends ApplicationAdapter {
 
     @Override
     public void pause() {
-        if (mode == Mode.PLAYING) game.pause();
+        if (mode == Mode.PLAYING) {
+            game.save(false);
+            game.pause();
+        }
         if (mode == Mode.ACTIVE_SCENE_TEST && activeSceneTest != null) {
             activeSceneTest.pause();
         }
@@ -429,6 +467,7 @@ public final class AlkosmenGdxGame extends ApplicationAdapter {
 
     @Override
     public void dispose() {
+        if (mode == Mode.PLAYING) game.save(false);
         if (activeSceneTest != null) {
             activeSceneTest.dispose();
             activeSceneTest = null;

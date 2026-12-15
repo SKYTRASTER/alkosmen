@@ -25,6 +25,7 @@ import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.viewport.FitViewport;
 import com.badlogic.gdx.utils.viewport.Viewport;
 import com.badlogic.gdx.utils.Align;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.ArrayDeque;
 import java.util.List;
@@ -104,6 +105,10 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private final Rectangle bagButton = new Rectangle();
     private final Rectangle mapButton = new Rectangle();
     private final Rectangle menuButton = new Rectangle();
+    private final Rectangle saveButton = new Rectangle();
+    private final ZuevkaSave saves;
+    private float saveTimer, saveNoticeTime;
+    private boolean saveFailed;
     private final Runnable onMenu;
     private float questMessageTime;
     private float messageX;
@@ -146,12 +151,46 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private final ArrayDeque<Runnable> loading = new ArrayDeque<>();
 
     public ZuevkaSectorGame() {
-        this(null);
+        this(null, null);
     }
 
-    ZuevkaSectorGame(Runnable onMenu) {
+    ZuevkaSectorGame(Runnable onMenu, ZuevkaSave saves) {
         this.onMenu = onMenu;
+        this.saves = saves;
         loading.add(this::prepareSector);
+    }
+
+    void restore(ZuevkaSave.State state) {
+        // Ритм к этому моменту уже построен по всем бакам, включая обысканные.
+        bag.restore(state);
+        gnomeQuest.restore(state);
+        mapUnlocked = state.mapUnlocked;
+        gnomeRevealed = state.gnomeRevealed;
+        gnomeOpacity = gnomeRevealed ? 1f : 0f;
+        if (!map.blocks(AlkosmenPlayer.footprint(state.x, state.y))) hero.reset(state.x, state.y);
+        follow();
+    }
+
+    boolean save(boolean manual) {
+        if (saves == null) return true;
+        saveTimer = 0f;
+        var state = new ZuevkaSave.State();
+        state.x = hero.x();
+        state.y = hero.y();
+        state.gnomeRevealed = gnomeRevealed;
+        state.mapUnlocked = mapUnlocked;
+        bag.snapshot(state);
+        gnomeQuest.snapshot(state);
+        try {
+            saves.write(state, manual);
+            if (manual || saveFailed) saveNoticeTime = 2f;
+            saveFailed = false;
+        } catch (IOException | RuntimeException e) {
+            Gdx.app.error("Zuevka", "Не удалось записать сохранение", e);
+            saveFailed = true;
+            saveNoticeTime = 5f;
+        }
+        return !saveFailed;
     }
 
     @Override public void create() {
@@ -285,7 +324,8 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         boolean overBag = buttonsVisible && bagButton.contains(mouse);
         boolean overMap = buttonsVisible && mapButton.contains(mouse);
         boolean overMenu = onMenu != null && buttonsVisible && menuButton.contains(mouse);
-        boolean world = letterStage == 0 && !overDialogue && !overBag && !overMap && !overMenu;
+        boolean overSave = saves != null && buttonsVisible && saveButton.contains(mouse);
+        boolean world = letterStage == 0 && !overDialogue && !overBag && !overMap && !overMenu && !overSave;
         boolean overStash = world && targetBottle != null && stashHitbox.contains(mouse);
         Rectangle mailbox = map.layout.has("mailbox") ? map.layout.get("mailbox") : null;
         float mailX = mailbox == null ? 0f : mailbox.x + mailbox.width / 2f;
@@ -305,7 +345,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         if (overDoor) cursor = Kind.DOOR;
         else if (overGnome && gnomeQuest.offersQuest()) cursor = Kind.QUEST_NEW;
         else if (overGnome && gnomeQuest.readyToReturn()) cursor = Kind.QUEST_TURNIN;
-        else if (overGnome || overMailbox || overStash || bin != null || landmark != null || overBag || overMap || overMenu || overClose
+        else if (overGnome || overMailbox || overStash || bin != null || landmark != null || overBag || overMap || overMenu || overSave || overClose
             || (overDialogue && questOfferVisible && (acceptButton.contains(mouse) || declineButton.contains(mouse)))) {
             cursor = Kind.INTERACT;
         }
@@ -356,9 +396,12 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
                 letterStage = 2; letterAnimation = 0f;
             } else if (click && letterStage == 3) {
                 letterStage = 5; mapUnlocked = true;
+                save(false);
             } else if (click && letterStage == 6) {
                 letterStage = 7;
             }
+        } else if (click && overSave) {
+            save(true);
         } else if (keyboard) {
             gnomeSelected = false;
             stopWalking();
@@ -366,6 +409,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             if (questOfferVisible && acceptButton.contains(mouse)) {
                 gnomeQuest.accept();
                 talkToGnome();
+                save(false);
             } else if (overClose || !questOfferVisible || declineButton.contains(mouse)) {
                 questOfferVisible = false;
                 questMessageTime = 0f;
@@ -425,6 +469,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             Runnable action = pending.action();
             stopWalking();
             action.run();
+            save(false);
         } else if (routeIndex >= route.size()) {
             pending = null;
         }
@@ -451,7 +496,10 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         if (mailbox != null) drawMailLock(mailX, lockY);
         if (showDebug) drawDebug(mouse);
         drawQuestHud();
-        if (letterStage == 0 && questMessageTime <= 0f) drawControls(overBag, overMap, overMenu);
+        saveTimer += delta;
+        saveNoticeTime = Math.max(0f, saveNoticeTime - delta);
+        if (saves != null && saveTimer >= 5f) save(false);
+        if (letterStage == 0 && questMessageTime <= 0f) drawControls(overBag, overMap, overSave, overMenu);
         drawQuestMessage(overClose);
         if (letterStage > 0) drawLetter();
     }
@@ -1009,17 +1057,23 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         shapes.end();
     }
 
-    private void drawControls(boolean overBag, boolean overMap, boolean overMenu) {
+    private void drawControls(boolean overBag, boolean overMap, boolean overSave, boolean overMenu) {
         float x = camera.position.x - VIEW_WIDTH / 2f + 12f;
         float y = camera.position.y - VIEW_HEIGHT / 2f + 12f;
         bagButton.set(x, y, 98f, 35f);
         mapButton.set(x + 105f, y, 87f, 35f);
         menuButton.set(x + VIEW_WIDTH - 111f, y, 87f, 35f);
+        saveButton.set(menuButton.x - 138f, y, 131f, 35f);
         shapes.setProjectionMatrix(camera.combined);
         shapes.begin(ShapeRenderer.ShapeType.Filled);
         drawButton(bagButton, overBag);
         drawButton(mapButton, overMap);
         if (onMenu != null) drawButton(menuButton, overMenu);
+        if (saves != null) drawButton(saveButton, overSave);
+        if (saveNoticeTime > 0) {
+            shapes.setColor(.17f, .10f, .06f, 1f);
+            shapes.rect(x + 345f, y, 285f, 35f);
+        }
         shapes.end();
         batch.begin();
         hudFont.getData().setScale(.82f);
@@ -1027,6 +1081,12 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         hudFont.draw(batch, "Рюкзак", bagButton.x + 15f, y + 25f);
         hudFont.draw(batch, "Карта", mapButton.x + 15f, y + 25f);
         if (onMenu != null) hudFont.draw(batch, "Меню", menuButton.x + 15f, y + 25f);
+        if (saves != null) hudFont.draw(batch, "Сохранить", saveButton.x, y + 25f, saveButton.width, Align.center, false);
+        if (saveNoticeTime > 0) {
+            if (saveFailed) hudFont.setColor(Color.SALMON);
+            hudFont.draw(batch, saveFailed ? "Не удалось сохранить игру" : "Игра сохранена",
+                x + 345f, y + 25f, 285f, Align.center, false);
+        }
         hudFont.setColor(Color.WHITE);
         hudFont.getData().setScale(1f);
         batch.end();

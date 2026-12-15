@@ -10,10 +10,12 @@ import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator;
 import com.badlogic.gdx.scenes.scene2d.Group;
 import com.badlogic.gdx.scenes.scene2d.InputEvent;
 import com.badlogic.gdx.scenes.scene2d.Stage;
+import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
 import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
 import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
 import com.badlogic.gdx.utils.Disposable;
+import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.viewport.Viewport;
 
 import java.util.function.BooleanSupplier;
@@ -24,21 +26,50 @@ public final class GdxMainMenu implements Disposable {
     private final Texture plate = IllustrationTexture.load("alkosmen/ui/menu/zuevka_button.png");
     private final Group home = new Group();
     private final Group settings = new Group();
+    private final Group confirm = new Group();
     private final TextButton start;
+    private final TextButton newGame;
+    private final Label error;
     private int windowWidth, windowHeight;
 
-    public GdxMainMenu(Viewport viewport, Runnable onStart, Runnable onSceneTests,
+    public GdxMainMenu(Viewport viewport, Runnable onNew, Runnable onContinue, Runnable onSceneTests,
                        BooleanSupplier toggleMusic, Runnable onExit) {
         stage = new Stage(viewport);
         stage.addActor(home);
         stage.addActor(settings);
+        stage.addActor(confirm);
         settings.setVisible(false);
+        confirm.setVisible(false);
 
         var primary = style(true);
         var secondary = style(false);
-        start = button(home, "НОВАЯ ИГРА", 0, primary, onStart);
-        button(home, "НАСТРОЙКИ", 1, secondary, () -> showSettings(true));
-        button(home, "ВЫХОД", 2, secondary, onExit);
+        start = button(home, "ПРОДОЛЖИТЬ", 0, primary, onContinue);
+        newGame = button(home, "НОВАЯ ИГРА", 1, secondary, () -> {
+            if (start.isVisible()) showGroup(confirm);
+            else onNew.run();
+        });
+        button(home, "НАСТРОЙКИ", 2, secondary, () -> showGroup(settings));
+        button(home, "ВЫХОД", 3, secondary, onExit);
+        start.setVisible(false);
+        newGame.setStyle(primary);
+        home.setY(104f);
+
+        var warning = new Label("ТЕКУЩИЙ ПРОГРЕСС\nБУДЕТ ПОТЕРЯН", new Label.LabelStyle(font, Color.valueOf("ffdb9c")));
+        warning.setFontScale(.74f);
+        warning.setAlignment(Align.center);
+        warning.setBounds(148, 477, 430, 90);
+        confirm.addActor(warning);
+        // Повторный клик на месте «Новой игры» не должен стереть прохождение.
+        button(confirm, "ОТМЕНА", 1, primary, () -> showGroup(home));
+        button(confirm, "НАЧАТЬ ЗАНОВО", 2, secondary, () -> {
+            showGroup(home);
+            onNew.run();
+        });
+        error = new Label("", new Label.LabelStyle(font, Color.valueOf("ffb29c")));
+        error.setFontScale(.62f);
+        error.setAlignment(Align.center);
+        error.setBounds(70, 96, 586, 66);
+        home.addActor(error);
 
         TextButton music = button(settings, "МУЗЫКА   ВКЛ", 0, secondary, null);
         onClick(music, () -> music.setText(toggleMusic.getAsBoolean() ? "МУЗЫКА   ВКЛ" : "МУЗЫКА   ВЫКЛ"));
@@ -54,25 +85,32 @@ public final class GdxMainMenu implements Disposable {
             screen.setText(Gdx.graphics.isFullscreen() ? "В ОКНЕ" : "НА ВЕСЬ ЭКРАН");
         });
         button(settings, "ТЕСТЫ СЦЕН", 2, secondary, () -> {
-            closeSettings();
+            closeSubmenu();
             onSceneTests.run();
         });
-        button(settings, "НАЗАД", 3, secondary, this::closeSettings);
+        button(settings, "НАЗАД", 3, secondary, this::closeSubmenu);
     }
 
-    private void showSettings(boolean visible) {
-        home.setVisible(!visible);
-        settings.setVisible(visible);
+    private void showGroup(Group group) {
+        home.setVisible(group == home);
+        settings.setVisible(group == settings);
+        confirm.setVisible(group == confirm);
     }
 
-    boolean closeSettings() {
-        if (!settings.isVisible()) return false;
-        showSettings(false);
+    boolean closeSubmenu() {
+        if (home.isVisible()) return false;
+        showGroup(home);
         return true;
     }
 
     void enableContinue() {
-        start.setText("ПРОДОЛЖИТЬ");
+        start.setVisible(true);
+        home.setY(0);
+        newGame.setStyle(style(false));
+    }
+
+    void showError(String message) {
+        error.setText(message);
     }
 
     private TextButton button(Group group, String text, int row, TextButton.TextButtonStyle style, Runnable action) {

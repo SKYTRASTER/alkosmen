@@ -8,7 +8,7 @@ import java.util.Map;
 
 /** Содержимое рюкзака и баков в текущей игровой сессии. */
 final class ZuevkaBackpack {
-    private enum Find { TAG, CASH, EMPTY_BOTTLE }
+    enum Find { TAG, CASH, EMPTY_BOTTLE }
     private final Map<String, Find> bins = new HashMap<>();
     private final int binCount;
     private int rubles;
@@ -24,6 +24,27 @@ final class ZuevkaBackpack {
         for (int i = 0; i < binCount; i++) {
             bins.put(ids.get(i), i == 0 ? Find.TAG : i == 1 ? Find.CASH : Find.EMPTY_BOTTLE);
         }
+    }
+
+    void snapshot(ZuevkaSave.State state) {
+        state.rubles = rubles;
+        state.bottles = bottles;
+        state.empties = empties;
+        state.houseKey = houseKey;
+        state.bins = new HashMap<>(bins);
+    }
+
+    void restore(ZuevkaSave.State state) {
+        if (state.rubles < 0 || state.bottles < 0 || state.bottles > 2 || state.empties < 0
+                || !bins.keySet().containsAll(state.bins.keySet()) || state.bins.containsValue(null)) {
+            throw new IllegalArgumentException("Некорректное содержимое рюкзака или баков");
+        }
+        rubles = state.rubles;
+        bottles = state.bottles;
+        empties = state.empties;
+        houseKey = state.houseKey;
+        bins.clear();
+        bins.putAll(state.bins);
     }
 
     int rubles() { return rubles; }

@@ -57,6 +57,29 @@ final class GnomeQuest {
         rhythm = List.of("bin_west", "bin_east", "bin_middle").stream().filter(bag::canSearch).toList();
     }
 
+    void snapshot(ZuevkaSave.State state) {
+        state.completed = completed;
+        state.active = active;
+        state.knocks = knocks;
+        state.beats = beats;
+        state.flagRaised = flagRaised;
+        state.visited = visited.toArray(Spot[]::new);
+    }
+
+    void restore(ZuevkaSave.State state) {
+        if (state.completed < 0 || state.completed > JOBS.length || (state.completed == JOBS.length && state.active)
+                || state.knocks < 0 || state.knocks > 3 || state.beats < 0 || state.beats > rhythm.size()) {
+            throw new IllegalArgumentException("Некорректный прогресс поручений гнома");
+        }
+        completed = state.completed;
+        active = state.active;
+        knocks = state.knocks;
+        beats = state.beats;
+        flagRaised = state.flagRaised;
+        visited.clear();
+        visited.addAll(List.of(state.visited));
+    }
+
     int completed() { return completed; }
     boolean finished() { return completed == JOBS.length; }
     Job job() { return finished() ? null : JOBS[completed]; }

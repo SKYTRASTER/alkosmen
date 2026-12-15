@@ -1,12 +1,14 @@
 package alkosmen.gdx;
 
 import com.badlogic.gdx.files.FileHandle;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.util.List;
 import alkosmen.gdx.GnomeQuest.Job;
 import alkosmen.gdx.GnomeQuest.Spot;
 
 public final class GnomeQuestTest {
-    public static void main(String[] args) {
+    public static void main(String[] args) throws IOException {
         var map = new ZuevkaSectorMap(new FileHandle(
             "src/main/resources/" + ZuevkaSectorMap.BASE + "objects.json"));
         var bins = map.scenery().stream().filter(ZuevkaSectorMap.Scenery::isBin).toList();
@@ -27,7 +29,69 @@ public final class GnomeQuestTest {
         play(bins, false);
         play(bins, true);
         play(List.of(bins.getFirst()), true);
+        saveAndResume(bins);
         System.out.println("Gnome quests, backpack, rewards and sector interactions passed");
+    }
+
+    private static void saveAndResume(List<ZuevkaSectorMap.Scenery> bins) throws IOException {
+        var dir = Files.createTempDirectory("zuevka-test-");
+        var path = dir.resolve("zuevka.json");
+        try {
+            var store = new ZuevkaSave(path);
+            assert !store.exists();
+            var bag = new ZuevkaBackpack(bins);
+            var quest = new GnomeQuest(bag);
+            quest.accept();
+            quest.collect(GnomeQuest.Bottle.PORCH);
+            bag.search("bin_west");
+            var state = new ZuevkaSave.State();
+            state.x = 746.25f;
+            state.y = 182.75f;
+            state.gnomeRevealed = true;
+            bag.snapshot(state);
+            quest.snapshot(state);
+            store.write(state, true);
+
+            var saved = new ZuevkaSave(path).read();
+            assert saved.x == state.x && saved.y == state.y && saved.gnomeRevealed;
+            var restored = new ZuevkaBackpack(bins);
+            var resumed = new GnomeQuest(restored);
+            restored.restore(saved);
+            resumed.restore(saved);
+            assert resumed.target() == GnomeQuest.Bottle.BINS && restored.bottles() == 1;
+            assert !restored.canSearch("bin_west");
+            for (var bin : bins) assert bag.search(bin.id()).equals(restored.search(bin.id()));
+            assert restored.rubles() == 15 && restored.empties() == 1;
+            resumed.collect(GnomeQuest.Bottle.BINS);
+            resumed.talk();
+            resumed.accept();
+            resumed.talk();
+            resumed.accept();
+            resumed.inspect(Spot.NUMBER);
+            resumed.inspect(Spot.SIGN);
+            resumed.talk();
+            resumed.accept();
+            resumed.inspect(Spot.MANHOLE);
+            resumed.inspect(Spot.MANHOLE);
+            restored.snapshot(state);
+            resumed.snapshot(state);
+            store.write(state, false);
+            saved = new ZuevkaSave(path).read();
+            bag = new ZuevkaBackpack(bins);
+            quest = new GnomeQuest(bag);
+            bag.restore(saved);
+            quest.restore(saved);
+            assert quest.job() == Job.CALL && !quest.readyToReturn();
+            quest.inspect(Spot.MANHOLE);
+            handIn(quest, bag, 25);
+            quest.accept();
+            quest.useBin("bin_west");
+            assert quest.objective().endsWith("1/3");
+            assert bag.rubles() == 140 && bag.searchedCount() == 3;
+        } finally {
+            Files.deleteIfExists(path);
+            Files.deleteIfExists(dir);
+        }
     }
 
     private static void play(List<ZuevkaSectorMap.Scenery> bins, boolean early) {
