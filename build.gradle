@@ -27,12 +27,19 @@ dependencies {
 }
 
 application {
+    mainClass = 'alkosmen.gdx.GdxDesktopLauncher'
+}
+
+tasks.register('runLegacy', JavaExec) {
+    group = 'application'
+    description = 'Запускает прежнюю версию игры на Swing.'
+    classpath = sourceSets.main.runtimeClasspath
     mainClass = 'alkosmen.app.DesktopStartGame'
 }
 
 tasks.register('runGdxMenu', JavaExec) {
     group = 'application'
-    description = 'Runs the experimental libGDX main menu.'
+    description = 'Запускает главное меню Алкосменов.'
     classpath = sourceSets.main.runtimeClasspath
     mainClass = 'alkosmen.gdx.GdxDesktopLauncher'
     workingDir = projectDir

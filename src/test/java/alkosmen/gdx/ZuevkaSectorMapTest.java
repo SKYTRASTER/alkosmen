@@ -31,6 +31,7 @@ public final class ZuevkaSectorMapTest {
                 && new File(tile.image()).isFile()) : id;
         }
         assert layout.gnome() != null && layout.gnome().bounds().contains(1160, 420);
+        assert layout.gnome().image().endsWith("alkosmen/ui/npc/gnome.png") : layout.gnome().image();
         assert layout.get("ground").equals(new Rectangle(0, 0, map.width, map.height));
         var hatch = new GnomeLandmarks(map).all().stream()
             .filter(t -> t.spot() == GnomeQuest.Spot.MANHOLE).findFirst().orElseThrow();

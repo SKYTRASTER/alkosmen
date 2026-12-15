@@ -55,8 +55,13 @@ final class ZuevkaCursors implements Disposable {
         else Gdx.graphics.setSystemCursor(Cursor.SystemCursor.Arrow);
     }
 
-    @Override public void dispose() {
+    void reset() {
+        current = null;
         Gdx.graphics.setSystemCursor(Cursor.SystemCursor.Arrow);
+    }
+
+    @Override public void dispose() {
+        reset();
         for (Cursor cursor : cursors.values()) cursor.dispose();
     }
 }

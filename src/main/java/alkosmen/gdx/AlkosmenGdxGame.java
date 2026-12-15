@@ -1,5 +1,7 @@
 package alkosmen.gdx;
 
+import alkosmen.gdx.render.MenuShuffle;
+import alkosmen.gdx.render.IllustrationTexture;
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
@@ -22,18 +24,13 @@ public final class AlkosmenGdxGame extends ApplicationAdapter {
     private static final float WORLD_HEIGHT = 941f;
 
     private static final String BACKGROUND = "alkosmen/ui/menu/town_square_dance_bg_v2.png";
-    private static final String BACKGROUND_FALLBACK = "alkosmen/ui/menu/town_square_dance_bg_v1.png";
-    private static final String LOGO = "alkosmen/ui/menu/alkosmeny_title_logo_v1_transparent.png";
-    private static final String HERO_FALLBACK = "alkosmen/ui/characters/white_alkosmen_player_red_nose_v2.png";
-    private static final String MUSIC = "alkosmen/sounds/menu/night_training_1.mp3";
-
-    private static final int[] DANCE_SEQUENCE = {
-        0, 1, 2, 3, 4, 5, 6, 7,
-        6, 5, 4, 3, 2, 1
-    };
+    private static final Color MENU_SHADE = new Color(.018f, .022f, .09f, .86f);
+    private static final String LOGO = "alkosmen/ui/menu/zuevka_title.png";
+    private static final String MUSIC = "alkosmen/sounds/menu/zuevka_rain.ogg";
 
     private enum Mode {
         MAIN_MENU,
+        PLAYING,
         SCENE_TEST_MENU,
         ACTIVE_SCENE_TEST
     }
@@ -46,12 +43,18 @@ public final class AlkosmenGdxGame extends ApplicationAdapter {
     private SceneTestMenu sceneTestMenu;
     private ApplicationAdapter activeSceneTest;
     private Mode mode = Mode.MAIN_MENU;
+    private ZuevkaSectorGame game;
+    private boolean startRequested;
 
     private Texture background;
     private Texture logo;
-    private Texture fallbackHero;
-    private Texture[] danceFrames;
+    private MenuShuffle shuffle;
+    private final Texture[] mozol = new Texture[6];
+    private final Texture[] ebobo = new Texture[6];
+    private Texture eboboFront;
+    private float idleTime;
     private Music music;
+    private boolean musicEnabled = true;
 
     private static final float BACK_X = 32f;
     private static final float BACK_Y = 32f;
@@ -61,8 +64,6 @@ public final class AlkosmenGdxGame extends ApplicationAdapter {
     private BitmapFont backFont;
     private String backText;
 
-    private float dancePosition;
-
     @Override
     public void create() {
         camera = new OrthographicCamera();
@@ -71,17 +72,24 @@ public final class AlkosmenGdxGame extends ApplicationAdapter {
         shapes = new ShapeRenderer();
         initBackButton();
 
-        background = loadBackground();
-        logo = new Texture(Gdx.files.internal(LOGO));
+        background = IllustrationTexture.load(BACKGROUND);
+        logo = IllustrationTexture.load(LOGO);
+        for (int i = 0; i < mozol.length; i++) {
+            mozol[i] = IllustrationTexture.load("alkosmen/ui/mozol/idle/0" + i + ".png");
+        }
+        for (int i = 0; i < ebobo.length; i++) {
+            ebobo[i] = IllustrationTexture.load("alkosmen/ui/ebobo/walk_right/0" + i + ".png");
+        }
+        eboboFront = IllustrationTexture.load("alkosmen/ui/ebobo/walk_front/00.png");
 
-        loadDanceFrames();
+        shuffle = new MenuShuffle();
         loadMusic();
 
         mainMenu = new GdxMainMenu(
             viewport,
-            this::onStartClicked,
+            () -> startRequested = true,
             this::showSceneTests,
-            this::onSettingsClicked,
+            this::toggleMusic,
             Gdx.app::exit
         );
 
@@ -101,30 +109,6 @@ public final class AlkosmenGdxGame extends ApplicationAdapter {
         mainMenu.activate();
     }
 
-    private Texture loadBackground() {
-        String path = Gdx.files.internal(BACKGROUND).exists()
-            ? BACKGROUND
-            : BACKGROUND_FALLBACK;
-        return new Texture(Gdx.files.internal(path));
-    }
-
-    private void loadDanceFrames() {
-        Texture[] frames = new Texture[8];
-
-        for (int i = 0; i < frames.length; i++) {
-            String path = String.format("alkosmen/ui/menu/dance/%02d.png", i);
-            if (!Gdx.files.internal(path).exists()) {
-                disposeAll(frames);
-                fallbackHero = new Texture(Gdx.files.internal(HERO_FALLBACK));
-                danceFrames = null;
-                return;
-            }
-            frames[i] = new Texture(Gdx.files.internal(path));
-        }
-
-        danceFrames = frames;
-    }
-
     private void loadMusic() {
         if (!Gdx.files.internal(MUSIC).exists()) {
             return;
@@ -138,6 +122,10 @@ public final class AlkosmenGdxGame extends ApplicationAdapter {
 
     @Override
     public void render() {
+        if (mode == Mode.PLAYING) {
+            game.render();
+            return;
+        }
         if (mode == Mode.ACTIVE_SCENE_TEST) {
             renderActiveSceneTest();
             return;
@@ -147,8 +135,13 @@ public final class AlkosmenGdxGame extends ApplicationAdapter {
 
         if (mode == Mode.MAIN_MENU) {
             mainMenu.render(Gdx.graphics.getDeltaTime());
-            if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
-                Gdx.app.exit();
+            // Первый игровой кадр рисуем после сброса клика по кнопке старта.
+            if (startRequested) {
+                startRequested = false;
+                startOrResumeGame();
+            } else if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE) && !mainMenu.closeSettings()) {
+                if (game != null) startOrResumeGame();
+                else Gdx.app.exit();
             }
         } else {
             sceneTestMenu.render(Gdx.graphics.getDeltaTime());
@@ -224,8 +217,7 @@ public final class AlkosmenGdxGame extends ApplicationAdapter {
     }
 
     private void renderMenuBackdrop() {
-        updateDance();
-
+        idleTime = (idleTime + Math.min(.05f, Gdx.graphics.getDeltaTime())) % 144f;
         Gdx.gl.glClearColor(0.025f, 0.04f, 0.08f, 1f);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
 
@@ -236,29 +228,27 @@ public final class AlkosmenGdxGame extends ApplicationAdapter {
         shapes.setProjectionMatrix(camera.combined);
 
         drawBackground();
-        drawCharacter();
-        drawLogo();
+        drawLocals();
+        float songTime = musicEnabled && music != null ? music.getPosition() : 0f;
+        shuffle.draw(batch, WORLD_WIDTH * .66f, WORLD_HEIGHT * .19f, .72f, songTime, idleTime);
+        drawDrizzle();
+        if (mode == Mode.MAIN_MENU) drawLogo();
     }
 
-    private void updateDance() {
-        float fps = danceFps(music == null ? 0f : music.getPosition());
-        dancePosition += Gdx.graphics.getDeltaTime() * fps;
-    }
-
-    private float danceFps(float seconds) {
-        if (seconds < 15f) {
-            return 4.0f;
+    private void drawDrizzle() {
+        Gdx.gl.glEnable(GL20.GL_BLEND);
+        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+        shapes.begin(ShapeRenderer.ShapeType.Line);
+        for (int i = 0; i < 220; i++) {
+            float t = (i * .618f + idleTime * (.75f + i % 7 / 8f)) % 1;
+            float x = (i * 193 + 180 - t * 168) % WORLD_WIDTH;
+            float y = (1 - t) * WORLD_HEIGHT;
+            float len = 6 + i % 12;
+            shapes.setColor(.76f, .8f, .85f, .06f + (i % 5) * .022f);
+            shapes.line(x, y, x + .18f * len, y + len);
         }
-        if (seconds < 30f) {
-            return 5.0f;
-        }
-        if (seconds < 50f) {
-            return 6.5f;
-        }
-        if (seconds < 65f) {
-            return 4.5f;
-        }
-        return 5.5f;
+        shapes.end();
+        Gdx.gl.glDisable(GL20.GL_BLEND);
     }
 
     private void drawBackground() {
@@ -266,59 +256,51 @@ public final class AlkosmenGdxGame extends ApplicationAdapter {
         batch.setColor(Color.WHITE);
         batch.draw(background, 0f, 0f, WORLD_WIDTH, WORLD_HEIGHT);
         batch.end();
+        Gdx.gl.glEnable(GL20.GL_BLEND);
+        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+        shapes.begin(ShapeRenderer.ShapeType.Filled);
+        shapes.rect(0, 0, WORLD_WIDTH * .55f, WORLD_HEIGHT, MENU_SHADE, Color.CLEAR, Color.CLEAR, MENU_SHADE);
+        shapes.end();
+        Gdx.gl.glDisable(GL20.GL_BLEND);
     }
 
-    private void drawCharacter() {
-        Texture frame = currentFrame();
-        if (frame == null) {
-            return;
-        }
-
-        float targetHeight = WORLD_HEIGHT * 0.43f;
-        float targetWidth = targetHeight * frame.getWidth() / (float) frame.getHeight();
-
-        float phase = dancePosition / DANCE_SEQUENCE.length * (float) (Math.PI * 2.0);
-        float sway = (float) Math.sin(phase) * 1.5f;
-        float bob = Math.abs((float) Math.sin(phase)) * 1.0f;
-
-        float centerX = WORLD_WIDTH * 0.67f + sway;
-        float feetY = WORLD_HEIGHT * 0.09f + bob;
-        float x = centerX - targetWidth / 2f;
-        float y = feetY;
-
-        drawShadow(centerX, feetY, targetWidth, targetHeight);
-
+    private void drawLocals() {
+        // За семь секунд Ебобо пересекает площадь, потом на секунду оборачивается.
+        float cycle = idleTime % 16;
+        float elapsed = cycle % 8;
+        boolean right = cycle < 8;
+        float progress = Math.min(1, elapsed / 7);
+        float x = 706 + 700 * (right ? progress : 1 - progress);
+        float feet = 337 - (x - 706) * .045f;
+        Texture walker = elapsed >= 7 ? eboboFront : ebobo[(int)(elapsed / .12f) % ebobo.length];
+        Gdx.gl.glEnable(GL20.GL_BLEND);
+        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+        shapes.begin(ShapeRenderer.ShapeType.Filled);
+        shapes.setColor(.07f, .06f, .05f, .5f);
+        shapes.ellipse(1516f, 295f, 86f, 13f);
+        shapes.ellipse(x - 26f, feet - 3f, 52f, 8f);
+        shapes.end();
+        Gdx.gl.glDisable(GL20.GL_BLEND);
+        Texture frame = mozol[(int)(idleTime / .15f) % mozol.length];
+        float h = 156f;
+        float w = h * frame.getWidth() / frame.getHeight();
         batch.begin();
-        batch.setColor(0.80f, 0.86f, 0.96f, 1f);
-        batch.draw(frame, x, y, targetWidth, targetHeight);
+        batch.setColor(.83f, .81f, .83f, 1f);
+        batch.draw(frame, 1559f + w / 2f, 298f, -w, h);
+        float span = 88 * walker.getWidth() / (float)walker.getHeight();
+        if (!right && elapsed < 7) span = -span;
+        batch.draw(walker, x - span / 2, feet, span, 88);
         batch.setColor(Color.WHITE);
         batch.end();
     }
 
-    private void drawShadow(float centerX, float feetY, float targetWidth, float targetHeight) {
-        Gdx.gl.glEnable(GL20.GL_BLEND);
-        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
-
-        shapes.begin(ShapeRenderer.ShapeType.Filled);
-        shapes.setColor(0f, 0f, 0f, 0.28f);
-        shapes.ellipse(
-            centerX - targetWidth * 0.27f,
-            feetY - targetHeight * 0.012f,
-            targetWidth * 0.54f,
-            targetHeight * 0.065f
-        );
-        shapes.end();
-
-        Gdx.gl.glDisable(GL20.GL_BLEND);
-    }
-
     private void drawLogo() {
-        float width = 620f;
+        float width = 596f;
         float height = width * logo.getHeight() / (float) logo.getWidth();
 
         batch.begin();
         batch.setColor(Color.WHITE);
-        batch.draw(logo, 60f, WORLD_HEIGHT - 95f - height, width, height);
+        batch.draw(logo, 65f, WORLD_HEIGHT - 103f - height, width, height);
         batch.end();
     }
 
@@ -370,31 +352,37 @@ public final class AlkosmenGdxGame extends ApplicationAdapter {
     }
 
     private void resumeMenuMusic() {
-        if (music != null && !music.isPlaying()) {
+        if (musicEnabled && music != null && !music.isPlaying()) {
             music.play();
         }
     }
 
-    private void onStartClicked() {
-        Gdx.app.log("Menu", "Старт нажат. Игровой экран libGDX еще переносится.");
-    }
-
-    private void onSettingsClicked() {
-        Gdx.app.log("Menu", "Настройки нажаты. Экран настроек libGDX еще переносится.");
-    }
-
-    private Texture currentFrame() {
-        if (danceFrames == null) {
-            return fallbackHero;
+    private void startOrResumeGame() {
+        mainMenu.deactivate();
+        if (music != null) music.pause();
+        if (game == null) {
+            game = new ZuevkaSectorGame(() -> {
+                showMainMenu();
+                resumeMenuMusic();
+            });
+            game.create();
+            mainMenu.enableContinue();
         }
+        game.resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+        mode = Mode.PLAYING;
+    }
 
-        int sequenceIndex = Math.floorMod((int) Math.floor(dancePosition), DANCE_SEQUENCE.length);
-        return danceFrames[DANCE_SEQUENCE[sequenceIndex]];
+    private boolean toggleMusic() {
+        musicEnabled = !musicEnabled;
+        if (musicEnabled) resumeMenuMusic();
+        else if (music != null) music.pause();
+        return musicEnabled;
     }
 
     @Override
     public void resize(int width, int height) {
         viewport.update(width, height, true);
+        if (mode == Mode.PLAYING) game.resize(width, height);
 
         if (mainMenu != null) {
             mainMenu.resize(width, height);
@@ -409,6 +397,7 @@ public final class AlkosmenGdxGame extends ApplicationAdapter {
 
     @Override
     public void pause() {
+        if (mode == Mode.PLAYING) game.pause();
         if (mode == Mode.ACTIVE_SCENE_TEST && activeSceneTest != null) {
             activeSceneTest.pause();
         }
@@ -416,6 +405,7 @@ public final class AlkosmenGdxGame extends ApplicationAdapter {
 
     @Override
     public void resume() {
+        if (mode == Mode.PLAYING) game.resume();
         if (mode == Mode.ACTIVE_SCENE_TEST && activeSceneTest != null) {
             activeSceneTest.resume();
         }
@@ -429,9 +419,12 @@ public final class AlkosmenGdxGame extends ApplicationAdapter {
         }
 
         dispose(background);
+        for (Texture frame : mozol) dispose(frame);
+        for (Texture frame : ebobo) dispose(frame);
+        dispose(eboboFront);
         dispose(logo);
-        dispose(fallbackHero);
-        disposeAll(danceFrames);
+        if (game != null) game.dispose();
+        if (shuffle != null) shuffle.dispose();
         dispose(music);
         dispose(backFont);
 
@@ -446,16 +439,6 @@ public final class AlkosmenGdxGame extends ApplicationAdapter {
         }
         if (sceneTestMenu != null) {
             sceneTestMenu.dispose();
-        }
-    }
-
-    private static void disposeAll(Texture[] textures) {
-        if (textures == null) {
-            return;
-        }
-
-        for (Texture texture : textures) {
-            dispose(texture);
         }
     }
 

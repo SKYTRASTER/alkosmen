@@ -3,6 +3,7 @@ package alkosmen.gdx;
 import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.utils.XmlReader;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.ArrayList;
@@ -49,8 +50,12 @@ final class ZuevkaLayout {
                 String quest = property(tile, "quest");
                 if (!quest.isEmpty()) tileQuests.put(firstGid + tile.getIntAttribute("id"), quest);
                 XmlReader.Element image = tile.getChildByName("image");
-                if (image != null) tileImages.put(firstGid + tile.getIntAttribute("id"),
-                    tilesetFile.parent().child(image.getAttribute("source")).path());
+                if (image != null) {
+                    // При чтении из JAR переходы «..» в путях Tiled нужно разрешить заранее.
+                    String source = tilesetFile.parent().child(image.getAttribute("source")).path();
+                    tileImages.put(firstGid + tile.getIntAttribute("id"),
+                        Path.of(source).normalize().toString().replace('\\', '/'));
+                }
             }
             if (tileset.getAttribute("source", "").replace('\\', '/').endsWith("fence_segment.tsx")) {
                 fenceGid = Long.parseLong(tileset.getAttribute("firstgid"));

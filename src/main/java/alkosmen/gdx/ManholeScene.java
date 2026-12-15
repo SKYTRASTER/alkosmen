@@ -12,8 +12,10 @@ import com.badlogic.gdx.utils.Disposable;
 
 /** После третьего стука крышка отъезжает, затем из люка высовывается сердитый мужик. */
 final class ManholeScene implements Disposable {
+    private static final float REPLY_AT = .5f;
     private final Texture man = IllustrationTexture.load("alkosmen/ui/npc/manhole_man.png");
     private final Sound knock = Gdx.audio.newSound(Gdx.files.internal("alkosmen/sounds/zuevka/manhole_knock.wav"));
+    private final Sound voice = Gdx.audio.newSound(Gdx.files.internal("alkosmen/sounds/zuevka/manhole_voice.ogg"));
     private float time;
 
     void knock() {
@@ -21,7 +23,10 @@ final class ManholeScene implements Disposable {
     }
 
     void update(float delta, boolean speaking) {
+        float previous = time;
         time = MathUtils.clamp(time + (speaking ? delta : -delta * 1.5f), 0f, .65f);
+        if (previous < REPLY_AT && time >= REPLY_AT) voice.play();
+        if (!speaking && previous > 0f) voice.stop();
     }
 
     boolean visible() {
@@ -29,7 +34,7 @@ final class ManholeScene implements Disposable {
     }
 
     boolean opening() {
-        return visible() && time < .5f;
+        return visible() && time < REPLY_AT;
     }
 
     private float rise() {
@@ -64,5 +69,6 @@ final class ManholeScene implements Disposable {
     @Override public void dispose() {
         man.dispose();
         knock.dispose();
+        voice.dispose();
     }
 }

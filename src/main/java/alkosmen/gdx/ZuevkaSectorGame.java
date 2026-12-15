@@ -29,7 +29,7 @@ import java.util.ArrayList;
 import java.util.List;
 import alkosmen.gdx.ui.ObjectiveHud;
 
-/** Independent prototype for the illustrated first Zuevka sector. */
+/** Первый сектор Зуевки. Может запускаться из меню или отдельно для проверки карты. */
 public final class ZuevkaSectorGame extends ApplicationAdapter {
     private static final float VIEW_WIDTH = 1000f;
     private static final float VIEW_HEIGHT = 562.5f;
@@ -100,6 +100,8 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private String rewardText;
     private final Rectangle bagButton = new Rectangle();
     private final Rectangle mapButton = new Rectangle();
+    private final Rectangle menuButton = new Rectangle();
+    private final Runnable onMenu;
     private float questMessageTime;
     private float messageX;
     private float messageY;
@@ -138,6 +140,14 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private final Rectangle letterClose = new Rectangle();
     private List<Vector2> route = List.of();
     private int routeIndex;
+
+    public ZuevkaSectorGame() {
+        this(null);
+    }
+
+    ZuevkaSectorGame(Runnable onMenu) {
+        this.onMenu = onMenu;
+    }
 
     @Override public void create() {
         map = new ZuevkaSectorMap(Gdx.files.internal(ZuevkaSectorMap.BASE + "objects.json"));
@@ -246,7 +256,8 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         boolean buttonsVisible = letterStage == 0 && questMessageTime <= 0f;
         boolean overBag = buttonsVisible && bagButton.contains(mouse);
         boolean overMap = buttonsVisible && mapButton.contains(mouse);
-        boolean world = letterStage == 0 && !overDialogue && !overBag && !overMap;
+        boolean overMenu = onMenu != null && buttonsVisible && menuButton.contains(mouse);
+        boolean world = letterStage == 0 && !overDialogue && !overBag && !overMap && !overMenu;
         boolean overStash = world && targetBottle != null && stashHitbox.contains(mouse);
         Rectangle mailbox = map.layout.has("mailbox") ? map.layout.get("mailbox") : null;
         float mailX = mailbox == null ? 0f : mailbox.x + mailbox.width / 2f;
@@ -266,12 +277,22 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         if (overDoor) cursor = Kind.DOOR;
         else if (overGnome && gnomeQuest.offersQuest()) cursor = Kind.QUEST_NEW;
         else if (overGnome && gnomeQuest.readyToReturn()) cursor = Kind.QUEST_TURNIN;
-        else if (overGnome || overMailbox || overStash || bin != null || landmark != null || overBag || overMap || overClose
+        else if (overGnome || overMailbox || overStash || bin != null || landmark != null || overBag || overMap || overMenu || overClose
             || (overDialogue && questOfferVisible && (acceptButton.contains(mouse) || declineButton.contains(mouse)))) {
             cursor = Kind.INTERACT;
         }
         cursors.show(cursor);
         boolean click = Gdx.input.isButtonJustPressed(Input.Buttons.LEFT);
+        if (letterStage == 0 && Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE) && questMessageTime > 0f) {
+            questOfferVisible = false;
+            questMessageTime = 0f;
+        } else if (onMenu != null && buttonsVisible && (click && overMenu || Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE))) {
+            cursors.reset();
+            gnomeVoice.stop();
+            if (stepSound != null) stepSound.stop();
+            onMenu.run();
+            return;
+        }
         if (letterStage == 0) rewardTime = Math.max(0f, rewardTime - delta);
         float panSpeed = 450f * delta;
         if (letterStage == 0 && Gdx.input.isKeyPressed(Input.Keys.A)) cameraOffsetX -= panSpeed;
@@ -416,7 +437,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         if (mailbox != null) drawMailLock(mailX, lockY);
         if (showDebug) drawDebug(mouse);
         drawQuestHud();
-        if (letterStage == 0 && questMessageTime <= 0f) drawControls(overBag, overMap);
+        if (letterStage == 0 && questMessageTime <= 0f) drawControls(overBag, overMap, overMenu);
         drawQuestMessage(overClose);
         if (letterStage > 0) drawLetter();
     }
@@ -935,21 +956,24 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         shapes.end();
     }
 
-    private void drawControls(boolean overBag, boolean overMap) {
+    private void drawControls(boolean overBag, boolean overMap, boolean overMenu) {
         float x = camera.position.x - VIEW_WIDTH / 2f + 12f;
         float y = camera.position.y - VIEW_HEIGHT / 2f + 12f;
         bagButton.set(x, y, 98f, 35f);
         mapButton.set(x + 105f, y, 87f, 35f);
+        menuButton.set(x + VIEW_WIDTH - 111f, y, 87f, 35f);
         shapes.setProjectionMatrix(camera.combined);
         shapes.begin(ShapeRenderer.ShapeType.Filled);
         drawButton(bagButton, overBag);
         drawButton(mapButton, overMap);
+        if (onMenu != null) drawButton(menuButton, overMenu);
         shapes.end();
         batch.begin();
         hudFont.getData().setScale(.82f);
         hudFont.setColor(1f, .91f, .72f, 1f);
         hudFont.draw(batch, "Рюкзак", bagButton.x + 15f, y + 25f);
         hudFont.draw(batch, "Карта", mapButton.x + 15f, y + 25f);
+        if (onMenu != null) hudFont.draw(batch, "Меню", menuButton.x + 15f, y + 25f);
         hudFont.setColor(Color.WHITE);
         hudFont.getData().setScale(1f);
         batch.end();
