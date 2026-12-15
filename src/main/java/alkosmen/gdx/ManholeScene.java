@@ -10,7 +10,7 @@ import com.badlogic.gdx.math.Interpolation;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.utils.Disposable;
 
-/** После третьего стука крышка отъезжает, затем из проёма показывается Мозоль. */
+/** После третьего стука крышка отъезжает, затем из люка высовывается сердитый мужик. */
 final class ManholeScene implements Disposable {
     private final Texture man = IllustrationTexture.load("alkosmen/ui/npc/manhole_man.png");
     private final Sound knock = Gdx.audio.newSound(Gdx.files.internal("alkosmen/sounds/zuevka/manhole_knock.wav"));
