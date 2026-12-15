@@ -65,7 +65,7 @@ final class BackpackView {
         font.draw(batch, bag.rubles() + " руб.", x + w - 171, top - 24);
         if (gnome == null) {
             row(batch, font, x, top - 100, "Бутылка", bag.bottles(), "");
-            row(batch, font, x, top - 178, "Ключ от дома №13", 0, "Куда же я его дел?");
+            row(batch, font, x, top - 178, "Ключ от квартиры", 0, "Куда же я его дел?");
             row(batch, font, x, top - 256, "Пустая бутылка", bag.empties(), "");
             font.setColor(PAPER);
             font.draw(batch, "Подойди к дому №13", x + 43, y + 93);
@@ -83,8 +83,8 @@ final class BackpackView {
         batch.draw(gnome, x + 33, y + 49, 78, 78);
         row(batch, font, x, top - 100, "Заначка гнома", bag.bottles(),
             quest.completed() > 0 ? "Обе бутылки возвращены гному" : "Собери обе бутылки и верни гному");
-        row(batch, font, x, top - 178, "Ключ от дома №13", bag.hasHouseKey() ? 1 : 0,
-            bag.hasHouseKey() ? "Подходит к двери дома. Почтовый ключ внутри."
+        row(batch, font, x, top - 178, "Ключ от квартиры", bag.hasHouseKey() ? 1 : 0,
+            bag.hasHouseKey() ? "Дом №13, первый этаж, дверь слева."
                 : "Гном расскажет о ключе после шести поручений");
         row(batch, font, x, top - 256, "Пустая бутылка", bag.empties(),
             quest.finished() ? "Гном принимает тару по 5 руб. за штуку"

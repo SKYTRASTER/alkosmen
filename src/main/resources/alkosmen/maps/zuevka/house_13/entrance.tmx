@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<map version="1.10" tiledversion="1.12.2" orientation="orthogonal" renderorder="right-down" width="75" height="52" tilewidth="20" tileheight="20" infinite="0" nextlayerid="5" nextobjectid="33">
+ <tileset firstgid="1" name="Пол" tilewidth="627" tileheight="627" tilecount="4" columns="2" objectalignment="bottomleft">
+  <image source="floor.png" width="1254" height="1254"/>
+ </tileset>
+ <tileset firstgid="5" name="Дом №13" tilewidth="1254" tileheight="1774" tilecount="2" columns="0" objectalignment="bottomleft">
+  <tile id="0"><image source="entrance.png" width="887" height="1774"/></tile>
+  <tile id="1"><image source="stove.png" width="1254" height="1254"/></tile>
+ </tileset>
+ <objectgroup id="4" name="Подъезд">
+  <object id="25" type="hall" name="Подъезд" gid="5" x="800" y="910" width="400" height="780"/>
+  <object id="26" type="walk" name="Площадка" x="882" y="521" width="236" height="366"/>
+  <object id="27" type="LEFT" name="Квартиры 1 и 3" x="818" y="448" width="65" height="300"/>
+  <object id="28" type="RIGHT" name="Квартиры 2 и 4" x="1117" y="448" width="65" height="300"/>
+  <object id="29" type="STAIRS" name="Подъём" x="875" y="267" width="104" height="255"/>
+  <object id="32" type="DOWN" name="Спуск" x="978" y="370" width="143" height="147"/>
+  <object id="30" type="YARD" name="Во двор" x="930" y="823" width="140" height="75"/>
+  <object id="31" type="entry" name="Вход в дом" x="990" y="735" width="20" height="20"/>
+ </objectgroup>
+</map>

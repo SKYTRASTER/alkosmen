@@ -19,6 +19,8 @@ final class ZuevkaSave {
     static final class State {
         int version;
         float x, y;
+        House13.Place place = House13.Place.YARD;
+        float indoorX, indoorY;
         boolean gnomeRevealed, mapUnlocked;
         int rubles, bottles, empties;
         boolean houseKey;
@@ -48,7 +50,9 @@ final class ZuevkaSave {
     State read() throws IOException {
         State state = json.fromJson(State.class, Files.readString(file));
         if (state == null || state.version != VERSION || state.bins == null || state.visited == null
-                || !Float.isFinite(state.x) || !Float.isFinite(state.y)) {
+                || !Float.isFinite(state.x) || !Float.isFinite(state.y)
+                || state.place == null
+                || !Float.isFinite(state.indoorX) || !Float.isFinite(state.indoorY)) {
             throw new IOException("Повреждённое или несовместимое сохранение Зуевки");
         }
         return state;

@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<map version="1.10" tiledversion="1.12.2" orientation="orthogonal" renderorder="right-down" width="75" height="52" tilewidth="20" tileheight="20" infinite="0" nextlayerid="4" nextobjectid="25">
+ <tileset firstgid="1" name="Пол" tilewidth="627" tileheight="627" tilecount="4" columns="2" objectalignment="bottomleft">
+  <image source="floor.png" width="1254" height="1254"/>
+ </tileset>
+ <tileset firstgid="5" name="Дом №13" tilewidth="1254" tileheight="1774" tilecount="2" columns="0" objectalignment="bottomleft">
+  <tile id="0"><image source="entrance.png" width="887" height="1774"/></tile>
+  <tile id="1"><image source="stove.png" width="1254" height="1254"/></tile>
+ </tileset>
+ <objectgroup id="1" name="Пол">
+  <object id="1" type="floor" name="Большая комната" gid="1" x="80" y="360" width="400" height="220"/>
+  <object id="2" type="floor" name="Маленькая комната" gid="1" x="480" y="360" width="400" height="220"/>
+  <object id="3" type="floor" name="Бабкина комната" gid="1" x="80" y="940" width="240" height="580"/>
+  <object id="4" type="floor" name="Кухня" gid="2" x="320" y="940" width="560" height="580"/>
+  <object id="5" type="floor" name="Туалет" gid="3" x="640" y="940" width="240" height="212"/>
+ </objectgroup>
+ <objectgroup id="2" name="Стены">
+  <object id="6" type="wall" name="Стена" x="70" y="130" width="20" height="820"/>
+  <object id="7" type="wall" name="Стена" x="470" y="140" width="20" height="220"/>
+  <object id="8" type="wall" name="Стена" x="80" y="350" width="278" height="20"/>
+  <object id="9" type="wall" name="Стена" x="450" y="350" width="134" height="20"/>
+  <object id="10" type="wall" name="Стена" x="678" y="350" width="202" height="20"/>
+  <object id="11" type="wall" name="Стена" x="310" y="360" width="20" height="136"/>
+  <object id="12" type="wall" name="Стена" x="310" y="600" width="20" height="340"/>
+  <object id="13" type="wall" name="Стена" x="630" y="728" width="20" height="212"/>
+  <object id="14" type="wall" name="Стена" x="630" y="718" width="82" height="20"/>
+  <object id="15" type="wall" name="Стена" x="808" y="718" width="72" height="20"/>
+  <object id="16" type="wall" name="Задняя стена" x="70" y="130" width="800" height="20"/>
+  <object id="17" type="wall" name="Фасад" x="70" y="930" width="800" height="20"/>
+  <object id="18" type="wall" name="Стена кухни" x="870" y="140" width="20" height="800"/>
+ </objectgroup>
+ <objectgroup id="3" name="Обстановка">
+  <object id="19" type="window" name="Окно" x="196" y="130" width="126" height="20"/>
+  <object id="20" type="window" name="Окно" x="618" y="130" width="126" height="20"/>
+  <object id="21" type="window" name="Окно" x="144" y="930" width="110" height="20"/>
+  <object id="22" type="window" name="Окно" x="362" y="930" width="110" height="20"/>
+  <object id="23" type="stove" name="Печка" gid="6" x="485" y="923" width="188" height="186"/>
+  <object id="24" type="RETURN" name="В подъезд" x="850" y="475" width="105" height="110"/>
+ </objectgroup>
+</map>
