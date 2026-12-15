@@ -41,6 +41,8 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private static final float STASH_RADIUS = 65f;
     private static final float MAIL_RADIUS = 67f;
     private static final String GNOME_FLAG = ZuevkaSectorMap.BASE + "gnome_flag.png";
+    private static final String LAUNDRY = ZuevkaSectorMap.BASE + "laundry.png";
+    private final GnomeShorts shorts = new GnomeShorts();
     private static final float MESSAGE_CLOSE_DISTANCE = 45f;
     private record SceneLayer(String id, String file, float x, float imageY, float width, float height) { }
     private static final List<SceneLayer> DEFAULT_YARD_LAYERS = List.of(
@@ -250,7 +252,9 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     }
 
     private void queueTile(String path) {
-        loading.add(() -> tmxTextures.computeIfAbsent(path, IllustrationTexture::load));
+        // В Tiled бельё показано целиком. В игре семейники рисуются отдельно за прищепками.
+        String source = path.equals(LAUNDRY) ? ZuevkaSectorMap.BASE + "laundry_empty.png" : path;
+        loading.add(() -> tmxTextures.computeIfAbsent(path, key -> IllustrationTexture.load(source)));
     }
 
     private void loadInterface() {
@@ -810,30 +814,15 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         TextureRegion region = new TextureRegion(texture);
         region.flip(tile.flipX(), tile.flipY());
         batch.setColor(1f, 1f, 1f, tile.opacity() * (tile == map.layout.gnome() ? gnomeOpacity : 1f));
+        if (path.equals(LAUNDRY) && !gnomeQuest.laundryTaken()) {
+            shorts.draw(batch, tmxTextures.get(GNOME_FLAG), tile, map.height, smokeTime, false);
+        }
         batch.draw(region, b.x, map.height - b.y - b.height, 0, 0,
             b.width, b.height, 1f, 1f, -tile.rotation());
         if (path.endsWith("/street_sign_tile.png") && gnomeQuest.flagRaised()) {
-            drawGnomeFlag(tile);
+            shorts.draw(batch, tmxTextures.get(GNOME_FLAG), tile, map.height, smokeTime, true);
         }
         batch.setColor(Color.WHITE);
-    }
-
-    private void drawGnomeFlag(ZuevkaLayout.SceneTile sign) {
-        Texture flag = tmxTextures.get(GNOME_FLAG);
-        Rectangle b = sign.bounds();
-        // Крепление на стойке под объявлением «ПИВО», с учётом поворота тайла в Tiled.
-        float dx = b.width * .5f, dy = b.height * (sign.flipY() ? .55f : .45f);
-        float cos = MathUtils.cosDeg(sign.rotation()), sin = MathUtils.sinDeg(sign.rotation());
-        float x = b.x + dx * cos + dy * sin;
-        float y = map.height - b.y - b.height + dy * cos - dx * sin;
-        float width = b.width * .36f, height = width * flag.getHeight() / flag.getWidth();
-        // Узел остаётся на месте, свободный край покачивается на ветру.
-        float knotX = width * .15f, knotY = height * .79f;
-        float sway = -7f + 3f * MathUtils.sin(smokeTime * 2.4f) + MathUtils.sin(smokeTime * 4.1f);
-        if (sign.flipX() != sign.flipY()) sway = -sway;
-        batch.draw(flag, x - knotX, y - knotY, knotX, knotY, width, height,
-            sign.flipX() ? -1f : 1f, sign.flipY() ? -1f : 1f, sway - sign.rotation(),
-            0, 0, flag.getWidth(), flag.getHeight(), false, false);
     }
 
     private boolean fenceInFront(ZuevkaLayout.SceneTile tile) {

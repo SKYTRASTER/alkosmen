@@ -85,6 +85,7 @@ final class GnomeQuest {
     Job job() { return finished() ? null : JOBS[completed]; }
     boolean offersQuest() { return !active && !finished(); }
     boolean flagRaised() { return flagRaised; }
+    boolean laundryTaken() { return flagRaised || visited.contains(Spot.LAUNDRY); }
     String reputation() { return completed == 0 ? "Незнакомец" : JOBS[completed - 1].rank; }
     String offerTitle() { return job().title; }
     String offerObjective() { return job().task + " Награда — " + job().reward + " руб."; }
@@ -156,7 +157,7 @@ final class GnomeQuest {
         return switch (job()) {
             case ADDRESS -> (spot == Spot.SIGN || spot == Spot.NUMBER) && !visited.contains(spot);
             case CALL -> spot == Spot.MANHOLE;
-            case FLAG -> spot == (visited.contains(Spot.LAUNDRY) ? Spot.SIGN : Spot.LAUNDRY);
+            case FLAG -> spot == (laundryTaken() ? Spot.SIGN : Spot.LAUNDRY);
             case HOUSE -> spot == Spot.HOUSE_KEY;
             default -> false;
         };
@@ -198,7 +199,7 @@ final class GnomeQuest {
                 : visited.contains(Spot.NUMBER) ? "Прочти синий указатель слева от дома" : "Прочти указатель и номер дома";
             case CALL -> "Постучи по люку на дороге ниже ящика — " + knocks + "/3";
             case DRUMS -> "Сыграй на баках — левый, правый, средний. " + beats + "/" + rhythm.size();
-            case FLAG -> visited.contains(Spot.LAUNDRY) ? "Привяжи платок к синему указателю"
+            case FLAG -> laundryTaken() ? "Привяжи платок к синему указателю"
                 : "Сними платок с бельевой верёвки у дома";
             case HOUSE -> "Ищи ключ от дома среди камней у причала";
         };
