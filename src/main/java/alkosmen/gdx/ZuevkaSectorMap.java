@@ -120,9 +120,9 @@ final class ZuevkaSectorMap {
         }
         if (layout != null && !tiledCollisions) {
             int number = 1;
-            for (ZuevkaLayout.PlacedTile tile : layout.placedTiles()) {
-                if (!tile.layer().startsWith("Забор")) continue;
-                if (tile.image().equals("fence_broken_grey.png")) {
+            for (ZuevkaLayout.SceneTile tile : layout.sceneTiles()) {
+                if (!tile.isFence()) continue;
+                if (tile.brokenFence()) {
                     addFenceCollider(tile, 0.04f, 0.29f, number++);
                     addFenceCollider(tile, 0.49f, 0.97f, number++);
                 } else {
@@ -262,7 +262,7 @@ final class ZuevkaSectorMap {
         return imageY < frontY;
     }
 
-    private void addFenceCollider(ZuevkaLayout.PlacedTile tile, float start, float end, int number) {
+    private void addFenceCollider(ZuevkaLayout.SceneTile tile, float start, float end, int number) {
         Rectangle b = tile.bounds();
         float[] vertices = new float[8];
         float[] xs = {start, end, end, start};
@@ -270,7 +270,7 @@ final class ZuevkaSectorMap {
         double angle = Math.toRadians(tile.rotation());
         for (int i = 0; i < 4; i++) {
             float x = xs[i] * b.width;
-            float relativeY = (tile.flipped() ? .66f + .30f * xs[i] : .96f - .30f * xs[i]) * b.height;
+            float relativeY = (tile.flipX() ? .66f + .30f * xs[i] : .96f - .30f * xs[i]) * b.height;
             float y = relativeY - b.height + offsets[i] * b.height;
             float rotatedX = (float)(x * Math.cos(angle) - y * Math.sin(angle));
             float rotatedY = (float)(x * Math.sin(angle) + y * Math.cos(angle));

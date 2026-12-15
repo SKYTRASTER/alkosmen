@@ -34,6 +34,7 @@
  <tileset firstgid="26" source="mailbox.tsx"/>
  <tileset firstgid="27" source="terrain.tsx"/>
  <tileset firstgid="34" source="gnome.tsx"/>
+ <tileset firstgid="35" source="weathered_fence.tsx"/>
  <objectgroup id="1" name="Земля">
   <properties><property name="ground" type="bool" value="true"/></properties>
   <object id="43" name="ground" gid="27" x="0" y="941" width="1672" height="941"/>
@@ -63,8 +64,8 @@
   <object id="26" gid="14" x="1272.5" y="422.5" width="178" height="116"/>
  </objectgroup>
  <objectgroup id="5" name="Забор сзади" offsetx="-100" offsety="-64">
-  <object id="20" gid="10" x="306.667" y="474" width="836" height="216.333"/>
-  <object id="16" gid="2147483657" x="1075.75" y="409.36" width="313.838" height="157.281"/>
+  <object id="20" gid="37" x="306.667" y="474" width="836" height="216.333"/>
+  <object id="16" gid="2147483683" x="1075.75" y="409.36" width="313.838" height="157.281"/>
  </objectgroup>
  <objectgroup id="6" name="Дом">
   <object id="30" gid="24" x="520.061" y="463.939" width="808.667" height="473.333"/>
@@ -76,10 +77,10 @@
   <object id="53" name="gnome" gid="34" x="1115" y="460" width="90" height="110"/>
  </objectgroup>
  <objectgroup id="7" name="Забор спереди">
-  <object id="19" gid="9" x="857.581" y="673.86" width="417.573" height="230.693"/>
-  <object id="17" gid="9" x="1138.43" y="607.427" width="418.691" height="228.456"/>
-  <object id="27" gid="2147483657" x="408.356" y="557.614" width="527.802" height="158.586" rotation="9.75208"/>
-  <object id="21" gid="2147483657" x="71.2156" y="460.141" width="595.017" height="152.254" rotation="9.06032"/>
+  <object id="19" gid="39" x="857.581" y="673.86" width="417.573" height="230.693"/>
+  <object id="17" gid="35" x="1138.43" y="607.427" width="418.691" height="228.456"/>
+  <object id="27" gid="2147483686" x="408.356" y="557.614" width="527.802" height="158.586" rotation="9.75208"/>
+  <object id="21" gid="2147483684" x="71.2156" y="460.141" width="595.017" height="152.254" rotation="9.06032"/>
  </objectgroup>
  <objectgroup color="#ffcc00" id="3" name="Бутылки" visible="0" locked="1">
   <object id="8" name="bottle_porch" x="690" y="431.667">

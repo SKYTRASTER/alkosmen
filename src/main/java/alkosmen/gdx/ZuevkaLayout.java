@@ -12,8 +12,6 @@ import java.util.List;
 final class ZuevkaLayout {
     private final Map<String, Rectangle> objects = new HashMap<>();
     private final List<Rectangle> fenceSegments = new ArrayList<>();
-    record PlacedTile(String image, Rectangle bounds, boolean flipped, float rotation, String layer) { }
-    private final List<PlacedTile> placedTiles = new ArrayList<>();
     private String houseImage = "house.png";
     record Lamp(Rectangle bounds, boolean flipped) {
         float baseX() {
@@ -23,7 +21,10 @@ final class ZuevkaLayout {
     }
     private final List<Lamp> lamps = new ArrayList<>();
     record SceneTile(String image, Rectangle bounds, boolean flipX, boolean flipY,
-                     float rotation, float opacity, String quest) { }
+                     float rotation, float opacity, String quest) {
+        boolean brokenFence() { return image.contains("/fence_broken_"); }
+        boolean isFence() { return brokenFence() || image.contains("/fence_intact_"); }
+    }
     private final List<SceneTile> sceneTiles = new ArrayList<>();
     private final List<SceneTile> groundTiles = new ArrayList<>();
     private SceneTile gnome;
@@ -110,13 +111,6 @@ final class ZuevkaLayout {
                         objects.put("house", bounds);
                         houseImage = "wooden_barracks.png";
                     }
-                    String image = id == 4 && name.isEmpty() ? "laundry.png"
-                        : id == 9 ? "fence_intact_grey.png" : id == 10 ? "fence_broken_grey.png"
-                        : id == 11 ? "spruce_draft.png" : id == 12 ? "street_sign_tile.png"
-                        : id == 13 ? "birch_tile.png" : id == 14 ? "rock_tile.png"
-                        : id == 15 ? "duck_tile.png" : id == 16 ? "smoke_frame_0.png" : null;
-                    if (image != null) placedTiles.add(new PlacedTile(image, bounds,
-                        (raw & 0x80000000L) != 0, object.getFloatAttribute("rotation", 0f), layer));
                 }
                 if (fenceGid >= 0 && object.hasAttribute("gid")
                         && (Long.parseLong(object.getAttribute("gid")) & 0x0FFFFFFFL) == fenceGid) {
@@ -134,7 +128,6 @@ final class ZuevkaLayout {
         return "";
     }
 
-    List<PlacedTile> placedTiles() { return placedTiles; }
     String houseImage() { return houseImage; }
     List<Lamp> lamps() { return lamps; }
     List<SceneTile> sceneTiles() { return sceneTiles; }

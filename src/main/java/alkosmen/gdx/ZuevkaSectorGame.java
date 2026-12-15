@@ -584,8 +584,8 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             boolean inFront;
             if (image.endsWith("wooden_barracks.png") || image.endsWith("house.png")) {
                 inFront = map.houseInFront(hero.x(), hero.y());
-            } else if (image.endsWith("fence_intact_grey.png") || image.endsWith("fence_broken_grey.png")) {
-                inFront = fenceInFront(new ZuevkaLayout.PlacedTile(image, b, tile.flipX(), tile.rotation(), ""));
+            } else if (tile.isFence()) {
+                inFront = fenceInFront(tile);
             } else {
                 inFront = hero.y() > map.height - b.y - b.height * .95f;
             }
@@ -629,7 +629,16 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         }
         Texture texture = tmxTextures.get(path);
         if (texture == null) return;
-        if (path.endsWith("/pier.png")) {
+        if (tile.isFence()) {
+            float slope = tile.brokenFence() ? .61f : .44f;
+            float angle = MathUtils.atan2Deg(slope * b.height, b.width);
+            float base = tile.brokenFence() ? .30f : .18f;
+            float span = tile.brokenFence() ? .95f : .67f;
+            for (int i = -1; i <= 1; i++) {
+                float dx = i * span / 3f;
+                tileShadow(tile, .5f + dx, base + slope * dx, span * .64f, .14f, angle);
+            }
+        } else if (path.endsWith("/pier.png")) {
             // Настил и три видимые опоры. Координаты отсчитываются от левого нижнего угла.
             tileShadow(tile, .59f, .28f, 1f, .65f, 11);
             tileShadow(tile, .38f, .03f, .18f, .10f, 0);
@@ -646,11 +655,11 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         batch.setColor(Color.WHITE);
     }
 
-    private boolean fenceInFront(ZuevkaLayout.PlacedTile tile) {
+    private boolean fenceInFront(ZuevkaLayout.SceneTile tile) {
         Rectangle b = tile.bounds();
         float leftY = map.height - (b.y + b.height * .96f);
         float rightY = map.height - (b.y + b.height * .66f);
-        if (tile.flipped()) { float swap = leftY; leftY = rightY; rightY = swap; }
+        if (tile.flipX()) { float swap = leftY; leftY = rightY; rightY = swap; }
         float t = MathUtils.clamp((hero.x() - b.x) / Math.max(1f, b.width), 0f, 1f);
         return hero.y() > MathUtils.lerp(leftY, rightY, t);
     }
