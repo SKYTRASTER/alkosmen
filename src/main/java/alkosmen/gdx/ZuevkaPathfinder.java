@@ -78,7 +78,9 @@ final class ZuevkaPathfinder {
     }
 
     private static boolean clear(ZuevkaSectorMap map, Rectangle feet, float x1, float y1, float x2, float y2) {
-        int samples = Math.max(1, (int) Math.ceil(Vector2.dst(x1, y1, x2, y2) / 4f));
+        // Диагональ при сглаживании пути может зацепить угол калитки между узлами.
+        float spacing = x1 == x2 || y1 == y2 ? 4f : 1f;
+        int samples = Math.max(1, (int) Math.ceil(Vector2.dst(x1, y1, x2, y2) / spacing));
         for (int i = 0; i <= samples; i++) {
             float t = (float) i / samples;
             feet.setCenter(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t);

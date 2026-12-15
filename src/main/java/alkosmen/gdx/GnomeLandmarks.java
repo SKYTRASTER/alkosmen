@@ -34,8 +34,11 @@ final class GnomeLandmarks {
                     cx, b.y + b.height + 95, 62);
             }
         }
-        // Люк нарисован на фоне. Ключ лежит у южного края камней возле причала.
-        add(Spot.MANHOLE, 986, 870, 104, 55, 986, 870, 60);
+        if (map.layout.has("manhole")) {
+            Rectangle hatch = map.layout.get("manhole");
+            float cx = hatch.x + hatch.width / 2, cy = hatch.y + hatch.height / 2;
+            add(Spot.MANHOLE, cx, cy, hatch.width, hatch.height, cx, cy, 60);
+        }
         add(Spot.HOUSE_KEY, 1300, 397, 48, 40, 1300, 451, 54);
     }
 

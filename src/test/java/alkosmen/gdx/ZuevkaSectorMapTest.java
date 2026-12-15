@@ -24,6 +24,19 @@ public final class ZuevkaSectorMapTest {
         assert map.width == 1672 && map.height == 941;
         assert !map.blocks(AlkosmenPlayer.footprint(map.spawnX, map.spawnY)) : "Blocked spawn";
         assert !map.layout.collisionShapes().isEmpty();
+        var layout = map.layout;
+        for (String id : new String[] {"ground", "road", "pond", "pier", "manhole", "forest"}) {
+            Rectangle bounds = layout.get(id);
+            assert layout.groundTiles().stream().anyMatch(tile -> tile.bounds().equals(bounds)
+                && new File(tile.image()).isFile()) : id;
+        }
+        assert layout.gnome() != null && layout.gnome().bounds().contains(1160, 420);
+        assert layout.get("ground").equals(new Rectangle(0, 0, map.width, map.height));
+        var hatch = new GnomeLandmarks(map).all().stream()
+            .filter(t -> t.spot() == GnomeQuest.Spot.MANHOLE).findFirst().orElseThrow();
+        assert layout.get("manhole").contains(hatch.x(), map.height - hatch.y());
+        // Возвращение от указателя к калитке с дробными координатами мыши в Full HD.
+        checkRoute(map, 600.7184f, map.height - 591.84265f, 890.22f, 330.86676f);
         assert at(map, 750, 570) && at(map, 1000, 655) : "Front fence missing";
         assert !at(map, 890, 600) : "Gate by the mailbox blocked";
         assert canReach(map, 660, 745, 890, 600) && canReach(map, 890, 600, 1140, 440)
@@ -41,13 +54,14 @@ public final class ZuevkaSectorMapTest {
     }
 
     private static void checkGnomeRoute(ZuevkaSectorMap map) {
-        var route = ZuevkaPathfinder.find(map, 660, map.height - 745, 1140, map.height - 440);
-        assert !route.isEmpty() : "Click route to gnome is missing";
-        var end = route.get(route.size() - 1);
-        assert end.dst(1140, map.height - 440) < 1f : "Click route did not reach gnome";
-        float routeX = 660, routeY = map.height - 745;
+        checkRoute(map, 660, map.height - 745, 1140, map.height - 440);
+    }
+
+    private static void checkRoute(ZuevkaSectorMap map, float routeX, float routeY, float x, float y) {
+        var route = ZuevkaPathfinder.find(map, routeX, routeY, x, y);
+        assert !route.isEmpty() && route.getLast().dst(x, y) < 1f : "Click route did not reach target";
         for (var point : route) {
-            int samples = Math.max(1, (int) Math.ceil(point.dst(routeX, routeY) / 4f));
+            int samples = Math.max(1, (int) Math.ceil(point.dst(routeX, routeY) * 4f));
             for (int i = 0; i <= samples; i++) {
                 float t = (float) i / samples;
                 assert !map.blocks(AlkosmenPlayer.footprint(routeX + (point.x - routeX) * t,

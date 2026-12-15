@@ -25,6 +25,8 @@ final class ZuevkaLayout {
     record SceneTile(String image, Rectangle bounds, boolean flipX, boolean flipY,
                      float rotation, float opacity, String quest) { }
     private final List<SceneTile> sceneTiles = new ArrayList<>();
+    private final List<SceneTile> groundTiles = new ArrayList<>();
+    private SceneTile gnome;
     private final List<float[]> collisionShapes = new ArrayList<>();
 
     ZuevkaLayout(FileHandle file) {
@@ -62,6 +64,7 @@ final class ZuevkaLayout {
         for (XmlReader.Element group : map.getChildrenByName("objectgroup")) {
             boolean groupVisible = group.getIntAttribute("visible", 1) != 0;
             String layer = group.getAttribute("name", "");
+            boolean ground = Boolean.parseBoolean(property(group, "ground"));
             float opacity = group.getFloatAttribute("opacity", 1f);
             float offsetX = group.getFloatAttribute("offsetx", 0f);
             float offsetY = group.getFloatAttribute("offsety", 0f);
@@ -92,9 +95,14 @@ final class ZuevkaLayout {
                     String tileImage = tileImages.get(id);
                     String quest = property(object, "quest");
                     if (quest.isEmpty()) quest = tileQuests.getOrDefault(id, "");
-                    if (tileImage != null) sceneTiles.add(new SceneTile(tileImage, bounds,
-                        (raw & 0x80000000L) != 0, (raw & 0x40000000L) != 0,
-                        object.getFloatAttribute("rotation", 0f), opacity, quest));
+                    if (tileImage != null) {
+                        SceneTile tile = new SceneTile(tileImage, bounds,
+                            (raw & 0x80000000L) != 0, (raw & 0x40000000L) != 0,
+                            object.getFloatAttribute("rotation", 0f), opacity, quest);
+                        if (name.equals("gnome")) gnome = tile;
+                        else if (ground) groundTiles.add(tile);
+                        else sceneTiles.add(tile);
+                    }
                     if (lampGid >= 0 && id == lampGid) {
                         lamps.add(new Lamp(bounds, (raw & 0x80000000L) != 0));
                     }
@@ -130,6 +138,8 @@ final class ZuevkaLayout {
     String houseImage() { return houseImage; }
     List<Lamp> lamps() { return lamps; }
     List<SceneTile> sceneTiles() { return sceneTiles; }
+    List<SceneTile> groundTiles() { return groundTiles; }
+    SceneTile gnome() { return gnome; }
     List<float[]> collisionShapes() { return collisionShapes; }
     boolean has(String name) { return objects.containsKey(name); }
 

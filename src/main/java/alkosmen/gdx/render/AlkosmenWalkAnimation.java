@@ -89,9 +89,8 @@ public final class AlkosmenWalkAnimation implements Disposable {
         try {
             metrics[row][frame] = CharacterRenderMetrics.scan(
                 pixels, 0, 0, pixels.getWidth(), pixels.getHeight());
-            Texture texture = new Texture(pixels);
+            Texture texture = IllustrationTexture.load(pixels);
             textures.add(texture);
-            texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
             frames[row][frame] = new TextureRegion(texture);
         } finally {
             pixels.dispose();

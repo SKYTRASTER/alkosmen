@@ -1,6 +1,7 @@
 package alkosmen.gdx;
 
 import alkosmen.audio.SoundEffectPlayer;
+import alkosmen.gdx.render.IllustrationTexture;
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
@@ -12,8 +13,6 @@ import com.badlogic.gdx.graphics.Texture;
 import alkosmen.gdx.ZuevkaCursors.Kind;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
-import com.badlogic.gdx.graphics.g2d.PolygonRegion;
-import com.badlogic.gdx.graphics.g2d.PolygonSpriteBatch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.GlyphLayout;
@@ -21,7 +20,6 @@ import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Polygon;
-import com.badlogic.gdx.math.EarClippingTriangulator;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.viewport.FitViewport;
@@ -36,8 +34,8 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private static final float VIEW_WIDTH = 1000f;
     private static final float VIEW_HEIGHT = 562.5f;
     private static final float STEP_INTERVAL = .36f;
-    private static final float GNOME_X = 1160f;
-    private static final float GNOME_IMAGE_Y = 420f;
+    private float gnomeX, gnomeY;
+    private Rectangle gnomeBounds;
     private static final float GNOME_VOICE_RADIUS = 95f;
     private static final float GNOME_REVEAL_RADIUS = 260f;
     private static final float STASH_RADIUS = 65f;
@@ -50,7 +48,6 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         new SceneLayer("front_fence", "fence_front.png", 815f, 410f, 605f, 302f),
         new SceneLayer("laundry", "laundry.png", 1205f, 315f, 125f, 100f));
     private final List<SceneLayer> yardLayers = new ArrayList<>();
-    private final java.util.Map<String, Texture> placedTextures = new java.util.HashMap<>();
     // Пиксели спрайта zuevka_lamp.png, отсчёт от левого верхнего угла.
     private static final float LAMP_BASE_X = 592f, LAMP_BASE_Y = 1517f;
     private static final float LAMP_BULB_X = 154f, LAMP_BULB_Y = 253f;
@@ -64,8 +61,6 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private OrthographicCamera camera;
     private Viewport viewport;
     private SpriteBatch batch;
-    private PolygonSpriteBatch foregroundBatch;
-    private final List<List<PolygonRegion>> foreground = new ArrayList<>();
     private ShapeRenderer shapes;
     private BitmapFont debugFont;
     private BitmapFont hudFont;
@@ -109,26 +104,16 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private float messageY;
     private TextureRegion stashBottle;
     private final Rectangle stashHitbox = new Rectangle();
-    private Texture background;
-    private Texture roadsideLitter;
-    private final List<Texture> yardTextures = new ArrayList<>();
     private final List<Pixmap> yardPixels = new ArrayList<>();
-    private Texture coalSmoke;
     private float smokeTime;
     private final java.util.Map<String, Texture> tmxTextures = new java.util.HashMap<>();
-    private final List<Texture> sceneryTextures = new ArrayList<>();
     private final List<Pixmap> sceneryPixels = new ArrayList<>();
-    private Texture cleanedReference;
-    private Texture bucketRemovalReference;
-    private Texture emptyYardReference;
-    private Texture signBackground;
     private Texture gnomePortrait;
-    private Texture gnomeSprite;
     private Texture streetLamp;
     private Texture lampGlow;
     private Texture asphaltLight;
     private Texture bottleAtlas;
-    private ShaderProgram cleanupShader;
+    private ShaderProgram detailShader;
     private final List<TextureRegion> spriteRegions = new ArrayList<>();
     private AlkosmenPlayer hero;
     private SoundEffectPlayer stepSound;
@@ -159,6 +144,11 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         bag = new ZuevkaBackpack(map.scenery());
         gnomeQuest = new GnomeQuest(bag);
         landmarks = new GnomeLandmarks(map);
+        if (map.layout.gnome() != null) {
+            gnomeBounds = map.layout.gnome().bounds();
+            gnomeX = gnomeBounds.x + gnomeBounds.width / 2f;
+            gnomeY = map.height - gnomeBounds.y - gnomeBounds.height + 40f;
+        }
         if (!map.layout.lamps().isEmpty()) {
             roadLamps = map.layout.lamps().stream().map(lamp -> new RoadLamp(
                 lamp.baseX(), lamp.baseImageY(), lamp.flipped(), 0f,
@@ -169,85 +159,43 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             String image = layer.id().equals("house") ? map.layout.houseImage() : layer.file();
             yardLayers.add(new SceneLayer(layer.id(), image, bounds.x, bounds.y, bounds.width, bounds.height));
         }
-        if (map.yardClearRegions().size() != 7) {
-            throw new IllegalStateException("Expected seven yard cleanup regions");
-        }
-        background = new Texture(Gdx.files.internal(ZuevkaSectorMap.BASE + "autumn_empty_yard.png"));
-        if (background.getWidth() != map.width || background.getHeight() != map.height) {
-            throw new IllegalStateException("Sector geometry does not match background dimensions");
-        }
-        background.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
         for (SceneLayer layer : yardLayers) {
-            Pixmap pixels = new Pixmap(Gdx.files.internal(ZuevkaSectorMap.BASE + layer.file()));
-            yardPixels.add(pixels);
-            Texture texture = new Texture(pixels);
-            texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
-            yardTextures.add(texture);
+            yardPixels.add(new Pixmap(Gdx.files.internal(ZuevkaSectorMap.BASE + layer.file())));
         }
-        for (var tile : map.layout.placedTiles()) {
-            if (!placedTextures.containsKey(tile.image())) placedTextures.put(tile.image(), new Texture(Gdx.files.internal(ZuevkaSectorMap.BASE + tile.image())));
+        for (var tile : map.layout.groundTiles()) {
+            tmxTextures.computeIfAbsent(tile.image(), IllustrationTexture::load);
         }
-        for (int i = 0; i < 8; i++) {
-            String name = "smoke_frame_" + i + ".png";
-            if (Gdx.files.internal(ZuevkaSectorMap.BASE + name).exists()) placedTextures.put(name, new Texture(Gdx.files.internal(ZuevkaSectorMap.BASE + name)));
+        if (map.layout.gnome() != null) {
+            tmxTextures.computeIfAbsent(map.layout.gnome().image(), IllustrationTexture::load);
         }
         for (var tile : map.layout.sceneTiles()) {
-            tmxTextures.computeIfAbsent(tile.image(), path -> new Texture(Gdx.files.internal(path)));
+            tmxTextures.computeIfAbsent(tile.image(), IllustrationTexture::load);
         }
-        coalSmoke = new Texture(Gdx.files.internal(ZuevkaSectorMap.BASE + "coal_smoke.png"));
-        coalSmoke.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
-        roadsideLitter = new Texture(Gdx.files.internal(ZuevkaSectorMap.BASE + "roadside_litter.png"));
-        roadsideLitter.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+        for (int i = 0; i < 8; i++) {
+            String path = ZuevkaSectorMap.BASE + "smoke_frame_" + i + ".png";
+            if (Gdx.files.internal(path).exists()) tmxTextures.computeIfAbsent(path, IllustrationTexture::load);
+        }
         for (var prop : map.scenery()) {
-            Pixmap pixels = new Pixmap(Gdx.files.internal(ZuevkaSectorMap.BASE + prop.image()));
-            sceneryPixels.add(pixels);
-            Texture texture = new Texture(pixels);
-            texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
-            sceneryTextures.add(texture);
+            sceneryPixels.add(new Pixmap(Gdx.files.internal(ZuevkaSectorMap.BASE + prop.image())));
         }
-        cleanedReference = new Texture(Gdx.files.internal(ZuevkaSectorMap.BASE + "yard_cleaned_reference.png"));
-        cleanedReference.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
-        bucketRemovalReference = new Texture(Gdx.files.internal(ZuevkaSectorMap.BASE + "yard_no_bucket_reference.png"));
-        bucketRemovalReference.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
-        emptyYardReference = new Texture(Gdx.files.internal(ZuevkaSectorMap.BASE + "yard_empty_reference.png"));
-        emptyYardReference.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
-        signBackground = new Texture(Gdx.files.internal(ZuevkaSectorMap.BASE + "sign_background_reference.png"));
-        signBackground.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
-        gnomePortrait = new Texture(Gdx.files.internal("alkosmen/ui/portraits/gnome.png"));
-        letterClosed = new Texture(Gdx.files.internal("alkosmen/ui/letters/soviet_envelope.png"));
-        worldSectorOne = new Texture(Gdx.files.internal("alkosmen/ui/levels/zuevka_world_sector_current.png"));
-        worldSectorOne.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
-        postcardFront = new Texture(Gdx.files.internal("alkosmen/ui/letters/mozol_postcard_front.png"));
-        postcardBack = new Texture(Gdx.files.internal("alkosmen/ui/letters/mozol_postcard_back.png"));
-        mapEnvelope = new Texture(Gdx.files.internal("alkosmen/ui/letters/map_envelope.png"));
-        letterOpen = new Texture(Gdx.files.internal("alkosmen/ui/letters/open_envelope.png"));
-        gnomePortrait.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
-        gnomeSprite = new Texture(Gdx.files.internal("alkosmen/ui/npc/gnome.png"));
-        gnomeSprite.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
-        streetLamp = new Texture(Gdx.files.internal("alkosmen/ui/objects/zuevka_lamp.png"));
-        streetLamp.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+        gnomePortrait = IllustrationTexture.load("alkosmen/ui/portraits/gnome.png");
+        letterClosed = IllustrationTexture.load("alkosmen/ui/letters/soviet_envelope.png");
+        worldSectorOne = IllustrationTexture.load("alkosmen/ui/levels/zuevka_world_sector_current.png");
+        postcardFront = IllustrationTexture.load("alkosmen/ui/letters/mozol_postcard_front.png");
+        postcardBack = IllustrationTexture.load("alkosmen/ui/letters/mozol_postcard_back.png");
+        mapEnvelope = IllustrationTexture.load("alkosmen/ui/letters/map_envelope.png");
+        letterOpen = IllustrationTexture.load("alkosmen/ui/letters/open_envelope.png");
+        streetLamp = IllustrationTexture.load("alkosmen/ui/objects/zuevka_lamp.png");
         lampGlow = createLampGlow(false);
         asphaltLight = createLampGlow(true);
-        bottleAtlas = new Texture(Gdx.files.internal("alkosmen/images/objects/bottle/bottle_tich_table.png"));
-        bottleAtlas.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+        bottleAtlas = IllustrationTexture.load("alkosmen/images/objects/bottle/bottle_tich_table.png");
         stashBottle = new TextureRegion(bottleAtlas, 244, 80, 536, 1310);
         for (ZuevkaSectorMap.SceneBottle sprite : map.sprites()) {
             spriteRegions.add(new TextureRegion(bottleAtlas, sprite.sourceX(), sprite.sourceY(),
                 sprite.sourceWidth(), sprite.sourceHeight()));
         }
-        cleanupShader = createCleanupShader();
+        detailShader = createDetailShader();
         batch = new SpriteBatch();
-        foregroundBatch = new PolygonSpriteBatch();
-        TextureRegion source = new TextureRegion(background);
-        EarClippingTriangulator triangulator = new EarClippingTriangulator();
-        for (ZuevkaSectorMap.Occluder occluder : map.occluders()) {
-            List<PolygonRegion> parts = new ArrayList<>();
-            for (float[] vertices : occluder.pieces()) {
-                short[] triangles = triangulator.computeTriangles(vertices).toArray();
-                parts.add(new PolygonRegion(source, vertices, triangles));
-            }
-            foreground.add(parts);
-        }
         shapes = new ShapeRenderer();
         debugFont = new BitmapFont();
         hudFont = ObjectiveHud.createRussianFont();
@@ -306,10 +254,9 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         boolean overMailbox = world && mailbox != null && (mailbox.contains(mouse.x, map.height - mouse.y)
             || (Math.abs(mouse.x - mailX) <= 14f && Math.abs(mouse.y - lockY) <= 13f));
         boolean overDoor = world && map.entrance != null && map.door.contains(mouse);
-        boolean overGnome = world && Math.abs(mouse.x - GNOME_X) <= 35f
-            && mouse.y >= map.height - 460f && mouse.y <= map.height - 350f;
+        boolean overGnome = world && gnomeBounds != null && gnomeBounds.contains(mouse.x, map.height - mouse.y);
         overGnome |= world && gnomeRevealed && !gnomeQuest.finished()
-            && Math.abs(mouse.x - GNOME_X) <= 18f && Math.abs(mouse.y - (map.height - 305f)) <= 25f;
+            && Math.abs(mouse.x - gnomeX) <= 18f && Math.abs(mouse.y - (gnomeY + 115f)) <= 25f;
         var landmark = world ? landmarks.at(mouse, gnomeQuest) : null;
         var bin = world && !overStash ? sceneryAt(mouse) : null;
         if (bin != null && !bin.isBin()) bin = null;
@@ -378,8 +325,8 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             if (overMailbox) {
                 walkTo(mailX, mailY, new Approach(mailX, mailY, MAIL_RADIUS, this::openMailbox));
             } else if (overGnome) {
-                walkTo(1140f, map.height - 440f,
-                    new Approach(GNOME_X, map.height - GNOME_IMAGE_Y, GNOME_VOICE_RADIUS, this::talkToGnome));
+                walkTo(gnomeX - 20f, gnomeY - 20f,
+                    new Approach(gnomeX, gnomeY, GNOME_VOICE_RADIUS, this::talkToGnome));
             } else if (overStash) {
                 boolean lying = targetBottle == GnomeQuest.Bottle.BINS;
                 walkTo(stashX - (lying ? 24f : 0f), stashY - (lying ? 12f : 0f),
@@ -413,12 +360,12 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             questMessageTime = 0f;
             questOfferVisible = false;
         }
-        float gnomeDx = hero.x() - GNOME_X;
-        float gnomeDy = hero.y() - (map.height - GNOME_IMAGE_Y);
-        if (gnomeDx * gnomeDx + gnomeDy * gnomeDy <= GNOME_REVEAL_RADIUS * GNOME_REVEAL_RADIUS) {
+        float gnomeDx = hero.x() - gnomeX;
+        float gnomeDy = hero.y() - gnomeY;
+        if (gnomeBounds != null && gnomeDx * gnomeDx + gnomeDy * gnomeDy <= GNOME_REVEAL_RADIUS * GNOME_REVEAL_RADIUS) {
             gnomeRevealed = true;
         }
-        boolean isNearGnome = gnomeDx * gnomeDx + gnomeDy * gnomeDy
+        boolean isNearGnome = gnomeBounds != null && gnomeDx * gnomeDx + gnomeDy * gnomeDy
             <= GNOME_VOICE_RADIUS * GNOME_VOICE_RADIUS;
         if (isNearGnome && !nearGnome) gnomeVoice.play();
         nearGnome = isNearGnome;
@@ -447,8 +394,9 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         viewport.apply();
         camera.update();
         batch.setProjectionMatrix(camera.combined);
+        batch.setShader(detailShader);
         batch.begin();
-        batch.draw(background, 0, 0, map.width, map.height);
+        for (var tile : map.layout.groundTiles()) drawTile(tile);
         drawRoadLighting();
         if (gnomeQuest.target() == GnomeQuest.Bottle.BINS) {
             Rectangle bottle = map.layout.get("bottle_bins");
@@ -457,6 +405,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         }
         drawTmxObjects();
         batch.end();
+        batch.setShader(null);
         if (gnomeQuest.target() == GnomeQuest.Bottle.BINS && targetBottle == gnomeQuest.target()) {
             drawGlint(stashX, stashY);
         }
@@ -656,44 +605,56 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         for (int i = 0; i <= tiles.size(); i++) {
             if (i == heroIndex) {
                 drawSceneObjects(false);
+                drawShadow(hero.x(), hero.y(), 54, 14, 0, 1f);
                 hero.render(batch);
                 drawSceneObjects(true);
             }
-            if (i == tiles.size()) break;
-            var tile = tiles.get(i);
-            Rectangle b = tile.bounds();
-            Texture texture = tmxTextures.get(tile.image());
-            if (tile.image().endsWith("smoke_frame_0.png")) {
-                texture = placedTextures.get("smoke_frame_" + ((int)(smokeTime * 6f) % 8) + ".png");
-            }
-            if (texture == null) continue;
-            TextureRegion region = new TextureRegion(texture);
-            region.flip(tile.flipX(), tile.flipY());
-            batch.setColor(1f, 1f, 1f, tile.opacity());
-            batch.draw(region, b.x, map.height - b.y - b.height, 0, 0,
-                b.width, b.height, 1f, 1f, -tile.rotation());
-            batch.setColor(Color.WHITE);
+            if (i < tiles.size()) drawTile(tiles.get(i));
         }
     }
 
-    private void setCleanupBounds(String name, Rectangle box) {
-        cleanupShader.setUniformf(name, box.x, box.y, box.x + box.width, box.y + box.height);
+    private void drawShadow(float x, float y, float width, float height, float angle, float opacity) {
+        // У светового пятна уже есть мягкий спад альфы от центра к краям.
+        batch.setColor(.08f, .05f, .04f, opacity);
+        batch.draw(asphaltLight, x - width / 2, y - height / 2, width / 2, height / 2,
+            width, height, 1f, 1f, angle, 0, 0, asphaltLight.getWidth(), asphaltLight.getHeight(), false, false);
+        batch.setColor(Color.WHITE);
     }
 
-    private void drawPlacedTiles(boolean behindHouse) {
-        for (var tile : map.layout.placedTiles()) {
-            boolean behind = tile.layer().equals("Забор сзади") || tile.layer().equals("Хамни");
-            if (behind != behindHouse) continue;
-            if (tile.layer().startsWith("Забор") && fenceInFront(tile)) continue;
-            String image = tile.image();
-            if (image.equals("smoke_frame_0.png")) image = "smoke_frame_" + ((int)(smokeTime * 6f) % 8) + ".png";
-            Texture texture = placedTextures.get(image);
-            if (texture == null) continue;
-            Rectangle b = tile.bounds();
-            TextureRegion region = new TextureRegion(texture);
-            if (tile.flipped()) region.flip(true, false);
-            batch.draw(region, b.x, map.height - b.y - b.height, 0, 0, b.width, b.height, 1, 1, -tile.rotation());
+    private void tileShadow(ZuevkaLayout.SceneTile tile, float u, float v, float w, float h, float angle) {
+        Rectangle b = tile.bounds();
+        float dx = b.width * (tile.flipX() ? 1f - u : u);
+        float dy = b.height * (tile.flipY() ? 1f - v : v);
+        float cos = MathUtils.cosDeg(tile.rotation()), sin = MathUtils.sinDeg(tile.rotation());
+        float x = b.x + dx * cos + dy * sin;
+        float y = map.height - b.y - b.height + dy * cos - dx * sin;
+        if (tile.flipX() != tile.flipY()) angle = -angle;
+        drawShadow(x, y, b.width * w, b.height * h, angle - tile.rotation(), tile.opacity());
+    }
+
+    private void drawTile(ZuevkaLayout.SceneTile tile) {
+        Rectangle b = tile.bounds();
+        String path = tile.image();
+        if (path.endsWith("smoke_frame_0.png")) {
+            path = ZuevkaSectorMap.BASE + "smoke_frame_" + ((int)(smokeTime * 6f) % 8) + ".png";
         }
+        Texture texture = tmxTextures.get(path);
+        if (texture == null) return;
+        if (path.endsWith("/pier.png")) {
+            // Настил и три видимые опоры. Координаты отсчитываются от левого нижнего угла.
+            tileShadow(tile, .59f, .28f, 1f, .65f, 11);
+            tileShadow(tile, .38f, .03f, .18f, .10f, 0);
+            tileShadow(tile, .64f, .18f, .18f, .10f, 0);
+            tileShadow(tile, .94f, .32f, .18f, .10f, 0);
+        } else if (path.contains("/bin_") || path.endsWith("/gnome.png") || path.endsWith("/manhole.png")) {
+            tileShadow(tile, .5f, .09f, 1.15f, .21f, 0);
+        }
+        TextureRegion region = new TextureRegion(texture);
+        region.flip(tile.flipX(), tile.flipY());
+        batch.setColor(1f, 1f, 1f, tile.opacity());
+        batch.draw(region, b.x, map.height - b.y - b.height, 0, 0,
+            b.width, b.height, 1f, 1f, -tile.rotation());
+        batch.setColor(Color.WHITE);
     }
 
     private boolean fenceInFront(ZuevkaLayout.PlacedTile tile) {
@@ -703,35 +664,6 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         if (tile.flipped()) { float swap = leftY; leftY = rightY; rightY = swap; }
         float t = MathUtils.clamp((hero.x() - b.x) / Math.max(1f, b.width), 0f, 1f);
         return hero.y() > MathUtils.lerp(leftY, rightY, t);
-    }
-
-    private void drawFenceForeground() {
-        for (var tile : map.layout.placedTiles()) {
-            if (!tile.layer().startsWith("Забор") || !fenceInFront(tile)) continue;
-            Texture texture = placedTextures.get(tile.image());
-            if (texture == null) continue;
-            Rectangle b = tile.bounds();
-            TextureRegion region = new TextureRegion(texture);
-            if (tile.flipped()) region.flip(true, false);
-            batch.draw(region, b.x, map.height - b.y - b.height, 0, 0, b.width, b.height, 1, 1, -tile.rotation());
-        }
-    }
-
-    private void drawYardLayer(int index) {
-        SceneLayer layer = yardLayers.get(index);
-        batch.draw(yardTextures.get(index), layer.x(), map.height - layer.imageY() - layer.height(),
-            layer.width(), layer.height());
-    }
-
-    private boolean frontFenceInFront() {
-        SceneLayer fence = yardLayers.get(2);
-        if (fence.width() == 0f || fence.height() == 0f) return false;
-        float imageY = 410f + (map.height - hero.y() - fence.imageY()) * 302f / fence.height();
-        float heroX = 815f + (hero.x() - fence.x()) * 605f / fence.width();
-        float t = MathUtils.clamp((heroX - 945f) / (1403f - 945f), 0f, 1f);
-        float fenceBase = 677f + t * (551f - 677f);
-        if (heroX < 945f) fenceBase = 643f + MathUtils.clamp((heroX - 822f) / 123f, 0f, 1f) * 34f;
-        return imageY < fenceBase;
     }
 
     private ZuevkaSectorMap.Scenery sceneryAt(Vector2 point) {
@@ -747,9 +679,8 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     }
 
     private void drawSceneObjects(boolean foreground) {
-        float gnomeFoot = map.height - 450f;
-        if ((hero.y() > gnomeFoot) == foreground) {
-            batch.draw(gnomeSprite, GNOME_X - 45f, gnomeFoot - 10f, 90f, 110f);
+        if (gnomeBounds != null && (hero.y() > gnomeY - 30f) == foreground) {
+            drawTile(map.layout.gnome());
         }
         GnomeQuest.Bottle bottle = gnomeQuest.target();
         Rectangle porchBottle = map.layout.get("bottle_porch");
@@ -886,7 +817,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
         shapes.begin(ShapeRenderer.ShapeType.Line);
         shapes.setColor(1f, .85f, .2f, .95f);
-        shapes.ellipse(GNOME_X - 31f, map.height - 455f, 62f, 18f, 32);
+        shapes.ellipse(gnomeX - 31f, gnomeY - 35f, 62f, 18f, 32);
         shapes.end();
         Gdx.gl.glDisable(GL20.GL_BLEND);
     }
@@ -1040,7 +971,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         batch.begin();
         hudFont.getData().setScale(.65f);
         drawName(heroNameLayout, hero.x(), hero.y() + hero.visibleHeight() + 16f);
-        if (gnomeRevealed) drawName(gnomeNameLayout, GNOME_X, map.height - 350f);
+        if (gnomeRevealed) drawName(gnomeNameLayout, gnomeX, map.height - gnomeBounds.y);
         hudFont.getData().setScale(1f);
         hudFont.setColor(Color.WHITE);
         batch.end();
@@ -1055,8 +986,8 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
 
     private void drawGnomeMarker() {
         if (!gnomeRevealed || gnomeQuest.finished()) return;
-        float x = GNOME_X;
-        float y = map.height - GNOME_IMAGE_Y + 96f;
+        float x = gnomeX;
+        float y = gnomeY + 96f;
         shapes.setProjectionMatrix(camera.combined);
         shapes.identity();
         shapes.translate(x, y, 0f);
@@ -1096,7 +1027,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         shapes.circle(x, y + 18f, 4f, 12);
     }
 
-    private static ShaderProgram createCleanupShader() {
+    private static ShaderProgram createDetailShader() {
         String vertex = """
             attribute vec4 a_position;
             attribute vec4 a_color;
@@ -1118,51 +1049,21 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             varying vec4 v_color;
             varying vec2 v_texCoords;
             uniform sampler2D u_texture;
-            uniform sampler2D u_cleaned;
-            uniform sampler2D u_noBucket;
-            uniform sampler2D u_emptyYard;
-            uniform sampler2D u_signBackground;
-            uniform vec2 u_imageSize;
-            uniform vec4 u_flowerBounds;
-            uniform vec4 u_tableBounds;
-            uniform vec4 u_bucketBounds;
-            uniform vec4 u_yard0;
-            uniform vec4 u_yard1;
-            uniform vec4 u_yard2;
-            uniform vec4 u_yard3;
-            uniform vec4 u_yard4;
-            uniform vec4 u_yard5;
-            uniform vec4 u_yard6;
-            float regionOpacity(vec2 point, vec4 bounds) {
-                vec2 inside = min(point - bounds.xy, bounds.zw - point);
-                return smoothstep(0.0, 12.0, min(inside.x, inside.y));
-            }
             void main() {
-                vec2 point = v_texCoords * u_imageSize;
-                float opacity = max(regionOpacity(point, u_flowerBounds),
-                                    regionOpacity(point, u_tableBounds));
-                vec4 original = texture2D(u_texture, v_texCoords);
-                vec4 cleaned = texture2D(u_cleaned, v_texCoords);
-                vec4 noBucket = texture2D(u_noBucket, v_texCoords);
-                vec4 result = mix(original, cleaned, opacity);
-                result = mix(result, noBucket, regionOpacity(point, u_bucketBounds));
-                float yard = max(max(max(regionOpacity(point, u_yard0), regionOpacity(point, u_yard1)),
-                                     max(regionOpacity(point, u_yard2), regionOpacity(point, u_yard3))),
-                                 max(max(regionOpacity(point, u_yard4), regionOpacity(point, u_yard5)),
-                                     regionOpacity(point, u_yard6)));
-                float gnome = regionOpacity(point, vec4(1135.0, 354.0, 1191.0, 458.0));
-                result = mix(result, texture2D(u_emptyYard, v_texCoords), yard * (1.0 - gnome));
-                float sign = max(regionOpacity(point, vec4(32.0, 277.0, 495.0, 490.0)),
-                                 regionOpacity(point, vec4(200.0, 400.0, 298.0, 721.0)));
-                result = mix(result, texture2D(u_signBackground, v_texCoords), sign);
-                gl_FragColor = v_color * result;
+                vec4 base = texture2D(u_texture, v_texCoords);
+                vec4 soft = texture2D(u_texture, v_texCoords, 1.65);
+                // Усиливаем мелкий рельеф, но не контуры прозрачных спрайтов.
+                float opaque = smoothstep(0.85, 1.0, min(base.a, soft.a));
+                vec3 detail = clamp((base.rgb - soft.rgb) * 0.34, -0.055, 0.055);
+                gl_FragColor = v_color * vec4(base.rgb + opaque * detail, base.a);
             }
             """;
         ShaderProgram shader = new ShaderProgram(vertex, fragment);
         if (!shader.isCompiled()) {
             String error = shader.getLog();
             shader.dispose();
-            throw new IllegalStateException("Cannot compile sector background shader: " + error);
+            Gdx.app.error("Zuevka", "Detail shader unavailable: " + error);
+            return null;
         }
         return shader;
     }
@@ -1274,19 +1175,9 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         if (gnomeVoice != null) gnomeVoice.dispose();
         if (stepSound != null) stepSound.dispose();
         if (hero != null) hero.dispose();
-        if (background != null) background.dispose();
-        if (roadsideLitter != null) roadsideLitter.dispose();
-        if (coalSmoke != null) coalSmoke.dispose();
         for (Texture texture : tmxTextures.values()) texture.dispose();
-        for (Texture texture : placedTextures.values()) texture.dispose();
-        for (Texture texture : yardTextures) texture.dispose();
         for (Pixmap pixels : yardPixels) pixels.dispose();
-        for (Texture texture : sceneryTextures) texture.dispose();
         for (Pixmap pixels : sceneryPixels) pixels.dispose();
-        if (cleanedReference != null) cleanedReference.dispose();
-        if (bucketRemovalReference != null) bucketRemovalReference.dispose();
-        if (emptyYardReference != null) emptyYardReference.dispose();
-        if (signBackground != null) signBackground.dispose();
         if (gnomePortrait != null) gnomePortrait.dispose();
         if (postcardFront != null) postcardFront.dispose();
         if (postcardBack != null) postcardBack.dispose();
@@ -1294,14 +1185,12 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         if (worldSectorOne != null) worldSectorOne.dispose();
         if (letterClosed != null) letterClosed.dispose();
         if (letterOpen != null) letterOpen.dispose();
-        if (gnomeSprite != null) gnomeSprite.dispose();
         if (streetLamp != null) streetLamp.dispose();
         if (lampGlow != null) lampGlow.dispose();
         if (asphaltLight != null) asphaltLight.dispose();
         if (bottleAtlas != null) bottleAtlas.dispose();
-        if (cleanupShader != null) cleanupShader.dispose();
+        if (detailShader != null) detailShader.dispose();
         if (batch != null) batch.dispose();
-        if (foregroundBatch != null) foregroundBatch.dispose();
         if (shapes != null) shapes.dispose();
         if (debugFont != null) debugFont.dispose();
         if (hudFont != null) hudFont.dispose();
