@@ -39,6 +39,8 @@ final class House13 implements Disposable {
     private final Landing entrance = Landing.load("entrance.png");
     private final Landing upstairs = Landing.load("upstairs.png");
     private final Music tv = Gdx.audio.newMusic(Gdx.files.internal("alkosmen/sounds/zuevka/hall_tv.ogg"));
+    private final Music roomSong, hallSong;
+    private float doorMix;
     private final Sound creak = Gdx.audio.newSound(Gdx.files.internal("alkosmen/sounds/zuevka/board_creak.ogg"));
     private int stepsToCreak = 2;
     private float lampTime;
@@ -51,6 +53,16 @@ final class House13 implements Disposable {
 
     House13() {
         tv.setLooping(true);
+        var room = Gdx.files.internal("alkosmen/sounds/zuevka/apartment_1.ogg");
+        var hall = Gdx.files.internal("alkosmen/sounds/zuevka/apartment_1_hall.ogg");
+        if (room.exists() && hall.exists()) {
+            roomSong = Gdx.audio.newMusic(room);
+            hallSong = Gdx.audio.newMusic(hall);
+            roomSong.setLooping(true);
+            hallSong.setLooping(true);
+        } else {
+            roomSong = hallSong = null;
+        }
         for (DoorSound sound : DoorSound.values()) {
             String path = "alkosmen/sounds/zuevka/" + sound.name().toLowerCase(Locale.ROOT) + ".ogg";
             doorSounds.put(sound, Gdx.audio.newSound(Gdx.files.internal(path)));
@@ -159,21 +171,46 @@ final class House13 implements Disposable {
         return "Дом №13  ·  Кв. 1";
     }
 
-    void updateHall(Place place, float x, float y, float delta) {
+    void update(Place place, float x, float y, float delta, boolean musicEnabled) {
         if (place == Place.FIRST) cat.update(delta);
         lampTime += delta;
-        Rectangle door = doors.get(place == Place.FIRST ? Door.RIGHT : Door.LEFT);
+        boolean radio = roomSong != null && musicEnabled && place != Place.SECOND;
+        Rectangle door = doors.get(place == Place.FIRST && roomSong == null ? Door.RIGHT : Door.LEFT);
         float dx = door.x + door.width / 2 - x;
         float distance = Vector2.len(dx, door.y + door.height / 2 - y);
         float near = MathUtils.clamp(1f - distance / 330f, 0, 1);
-        tv.setPan(MathUtils.clamp(dx / 400f, -.45f, .45f), .055f + .72f * near * near);
-        if (!tv.isPlaying()) tv.play();
+        float pan = MathUtils.clamp(dx / 400f, -.45f, .45f);
+        if (radio) {
+            if (tv.isPlaying()) tv.pause();
+            // Обе версии звучат синхронно. При открытии двери за 0,4 с меняем только громкость.
+            doorMix = MathUtils.clamp(doorMix + (place == Place.FLAT ? delta : -delta) * 2.5f, 0, 1);
+            float volume = .055f + .29f * near * near;
+            if (cat.petting()) volume *= .45f;
+            hallSong.setPan(pan, volume * (1 - doorMix));
+            roomSong.setVolume(doorMix);
+            if (!hallSong.isPlaying()) hallSong.play();
+            if (!roomSong.isPlaying()) roomSong.play();
+        } else {
+            pauseRadio();
+            if (place == Place.SECOND || (place == Place.FIRST && roomSong == null)) {
+                tv.setPan(pan, .055f + .72f * near * near);
+                if (!tv.isPlaying()) tv.play();
+            } else if (tv.isPlaying()) tv.pause();
+        }
+    }
+
+    private void pauseRadio() {
+        if (roomSong == null) return;
+        if (roomSong.isPlaying()) roomSong.pause();
+        if (hallSong.isPlaying()) hallSong.pause();
+        doorMix = 0;
     }
 
     void silence() {
         if (lastDoor != null) lastDoor.stop();
         cat.stop();
         tv.pause();
+        pauseRadio();
         creak.stop();
     }
 
@@ -318,6 +355,8 @@ final class House13 implements Disposable {
         cat.dispose();
         for (Sound sound : doorSounds.values()) sound.dispose();
         tv.dispose();
+        if (roomSong != null) roomSong.dispose();
+        if (hallSong != null) hallSong.dispose();
         creak.dispose();
         pixel.dispose();
         wood.dispose();

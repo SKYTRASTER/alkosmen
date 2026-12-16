@@ -78,6 +78,11 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private float gnomeOpacity;
     private FirstDrinkScene firstDrink;
     private House13 house;
+    private boolean musicEnabled = true;
+
+    void setMusicEnabled(boolean enabled) {
+        musicEnabled = enabled;
+    }
     private boolean apartmentPreview;
     private Place place = Place.YARD;
     private final Vector2 porch = new Vector2();
@@ -387,7 +392,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         float delta = Math.min(Gdx.graphics.getDeltaTime(), .05f);
         firstDrink.updateTrain(questMessageTime > 0);
         stepCooldown = Math.max(0, stepCooldown - delta);
-        if (inHall()) house.updateHall(place, hero.x(), hero.y(), delta);
+        if (place != Place.YARD) house.update(place, hero.x(), hero.y(), delta, musicEnabled);
         if (letterStage == 2) letterAnimation = Math.min(1f, letterAnimation + delta * 1.5f);
         smokeTime += delta;
         if (onStairs) {
@@ -1084,8 +1089,8 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         stopWalking();
         place = destination;
         hoveringCat = false;
-        if (!inHall()) house.silence();
-        else if (place == Place.SECOND) house.cat.stop();
+        if (place == Place.YARD) house.silence();
+        else if (place != Place.FIRST) house.cat.stop();
         closeDialogue();
         gnomeSelected = nearGnome = false;
         rewardTime = cameraOffsetX = cameraOffsetY = 0;

@@ -350,6 +350,7 @@ public final class AlkosmenGdxGame extends ApplicationAdapter {
         }
 
         activeSceneTest = test;
+        if (test instanceof ZuevkaSectorGame sector) sector.setMusicEnabled(musicEnabled);
         mode = Mode.ACTIVE_SCENE_TEST;
 
         try {
@@ -418,6 +419,7 @@ public final class AlkosmenGdxGame extends ApplicationAdapter {
     }
 
     private void enterGame() {
+        game.setMusicEnabled(musicEnabled);
         game.resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
         mode = Mode.PLAYING;
     }
