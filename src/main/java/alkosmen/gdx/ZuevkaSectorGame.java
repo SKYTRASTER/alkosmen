@@ -108,6 +108,8 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private final GlyphLayout heroNameLayout = new GlyphLayout();
     private final GlyphLayout gnomeNameLayout = new GlyphLayout();
     private ZuevkaBackpack bag;
+    private static final float PANEL_WIDTH = 690f, PANEL_HEIGHT = PANEL_WIDTH * 2f / 3f;
+    private BackpackView.Item hoveredItem, inspectedItem;
     private GnomeQuest gnomeQuest;
     private GnomeLandmarks landmarks;
     private String displayedObjective = "";
@@ -350,8 +352,22 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         follow();
     }
 
+    private boolean inHall() {
+        return place == Place.FIRST || place == Place.SECOND;
+    }
+
+    @Override public void pause() {
+        if (house != null) house.silence();
+    }
+
+    private void footstep() {
+        if (stepSound != null) stepSound.play();
+        if (inHall()) house.footstep();
+    }
+
     @Override public void render() {
         float delta = Math.min(Gdx.graphics.getDeltaTime(), .05f);
+        if (inHall()) house.updateHall(place, hero.x(), hero.y(), delta);
         if (letterStage == 2) letterAnimation = Math.min(1f, letterAnimation + delta * 1.5f);
         smokeTime += delta;
         if (onStairs) {
@@ -387,6 +403,8 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         boolean overClose = overDialogue && dialogueClose.contains(mouse);
         boolean buttonsVisible = !apartmentPreview && letterStage == 0 && questMessageTime <= 0f;
         boolean overBag = buttonsVisible && bagButton.contains(mouse);
+        hoveredItem = letterStage == 4 ? BackpackView.itemAt(mouse.x - camera.position.x + PANEL_WIDTH / 2,
+            camera.position.y + PANEL_HEIGHT / 2 - mouse.y, PANEL_WIDTH) : null;
         boolean overMap = buttonsVisible && mapButton.contains(mouse);
         boolean overMenu = onMenu != null && buttonsVisible && menuButton.contains(mouse);
         boolean free = letterStage == 0 && !overDialogue && !overBag && !overMap && !overMenu;
@@ -408,7 +426,8 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         if (bin != null && !bin.isBin()) bin = null;
         hoveringStash = overStash;
         Kind cursor = Kind.NORMAL;
-        if (overDoor || indoorDoor != null) cursor = Kind.DOOR;
+        if (hoveredItem != null || (letterStage > 0 && letterClose.contains(mouse))) cursor = Kind.INTERACT;
+        else if (overDoor || indoorDoor != null) cursor = Kind.DOOR;
         else if (overGnome && gnomeQuest.offersQuest()) cursor = Kind.QUEST_NEW;
         else if (overGnome && gnomeQuest.readyToReturn()) cursor = Kind.QUEST_TURNIN;
         else if (overGnome || overMailbox || overStash || bin != null || landmark != null || overBag || overMap || overMenu || overClose
@@ -425,6 +444,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             gnomeVoice.stop();
             binSounds.stop();
             if (stepSound != null) stepSound.stop();
+            pause();
             onMenu.run();
             return;
         }
@@ -441,7 +461,10 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         if (toggleBag || toggleMap) {
             stopWalking();
             keyboard = false;
-            if (toggleBag) letterStage = letterStage == 4 ? 0 : 4;
+            if (toggleBag) {
+                inspectedItem = null;
+                letterStage = letterStage == 4 ? 0 : 4;
+            }
             else if (mapUnlocked) letterStage = letterStage == 5 ? 0 : 5;
             else showMessage("Алкосмен: Карты пока нет. Надо найти ключ от почтового ящика.", 4f, false);
         } else if (letterStage > 0) {
@@ -449,6 +472,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             stopWalking();
             if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) letterStage = 0;
             else if (click && letterClose.contains(mouse)) letterStage = 0;
+            else if (click && hoveredItem != null) inspectedItem = inspectedItem == hoveredItem ? null : hoveredItem;
             else if ((letterStage == 1 || letterStage == 3) && (Gdx.input.isKeyJustPressed(Input.Keys.RIGHT)
                     || (click && pageRight.contains(mouse)))) {
                 letterStage = letterStage == 1 ? 3 : 6;
@@ -554,8 +578,8 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         } else if (routeIndex >= route.size()) {
             pending = null;
         }
-        if (stepSound != null && hero.footfall() && (hero.x() != previousX || hero.y() != previousY)) {
-            stepSound.play();
+        if (hero.footfall() && (hero.x() != previousX || hero.y() != previousY)) {
+            footstep();
         }
         manhole.update(delta, messageAtManhole && questMessageTime > 0f && gnomeQuest.readyToReturn());
         follow();
@@ -629,7 +653,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         batch.setShader(detailShader);
         batch.begin();
         if (place != Place.YARD) {
-            house.draw(batch, hudFont, place, onStairs);
+            house.draw(batch, hudFont, place, onStairs, lampGlow, VIEW_WIDTH);
             drawShadow(hero.x(), hero.y(), 54, 14, 0, 1f);
             hero.render(batch);
             batch.end();
@@ -649,8 +673,8 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     }
 
     private void drawLetter() {
-        float width = Math.min(viewport.getWorldWidth() * .78f, 690f);
-        float height = width * 2f / 3f;
+        float width = PANEL_WIDTH;
+        float height = PANEL_HEIGHT;
         float x = camera.position.x - width / 2f;
         float y = camera.position.y - height / 2f;
         pageLeft.set(x - 52f, camera.position.y - 28f, 44f, 56f);
@@ -668,7 +692,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         if (letterStage == 4) {
             shapes.end();
             BackpackView.draw(shapes, batch, hudFont, stashBottle, gnomeRevealed ? gnomePortrait : null,
-                bag, gnomeQuest, x, y, width, height);
+                bag, gnomeQuest, x, y, width, height, hoveredItem, inspectedItem);
             return;
         }
         float aspect = (float) worldSectorOne.getWidth() / worldSectorOne.getHeight();
@@ -1012,12 +1036,13 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private void changePlace(Place destination, Vector2 spawn) {
         stopWalking();
         place = destination;
+        if (!inHall()) house.silence();
         gnomeSelected = nearGnome = questOfferVisible = false;
         questMessageTime = rewardTime = cameraOffsetX = cameraOffsetY = 0;
         gnomeVoice.stop();
         binSounds.stop();
         hero.reset(spawn.x, spawn.y);
-        hero.setVisibleHeight(place == Place.FIRST || place == Place.SECOND ? 133f : 90f);
+        hero.setVisibleHeight(inHall() ? 133f : 90f);
         cursors.show(Kind.NORMAL);
         follow();
     }
@@ -1049,7 +1074,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private void updateStairs(float delta) {
         Vector2 target = route.get(routeIndex);
         hero.moveToward(delta, feet -> false, target.x, target.y);
-        if (hero.footfall() && stepSound != null) stepSound.play();
+        if (hero.footfall()) footstep();
         if (target.dst2(hero.x(), hero.y()) < .01f && ++routeIndex == route.size()) {
             if (!arriving) {
                 arriving = true;

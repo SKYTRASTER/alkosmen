@@ -2,6 +2,8 @@ package alkosmen.gdx;
 
 import alkosmen.gdx.render.IllustrationTexture;
 import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.audio.Music;
+import com.badlogic.gdx.audio.Sound;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
@@ -9,6 +11,7 @@ import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.Rectangle;
+import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.Disposable;
@@ -29,8 +32,12 @@ final class House13 implements Disposable {
     private final List<Rectangle> stoves = new ArrayList<>(), solids = new ArrayList<>();
     private final Texture wood = IllustrationTexture.load(BASE + "floor.png");
     private final Texture stove = IllustrationTexture.load(BASE + "stove.png");
-    private final Texture entrance = IllustrationTexture.load(BASE + "entrance.png");
-    private final Texture upstairs = IllustrationTexture.load(BASE + "upstairs.png");
+    private final Landing entrance = Landing.load("entrance.png");
+    private final Landing upstairs = Landing.load("upstairs.png");
+    private final Music tv = Gdx.audio.newMusic(Gdx.files.internal("alkosmen/sounds/zuevka/hall_tv.ogg"));
+    private final Sound creak = Gdx.audio.newSound(Gdx.files.internal("alkosmen/sounds/zuevka/board_creak.ogg"));
+    private int stepsToCreak = 2;
+    private float lampTime;
     private final TextureRegion[] materials = new TextureRegion[4];
     private final Texture pixel;
     private final Rectangle hall = new Rectangle(), walk = new Rectangle();
@@ -38,6 +45,7 @@ final class House13 implements Disposable {
     final float width, height;
 
     House13() {
+        tv.setLooping(true);
         var root = new XmlReader().parse(Gdx.files.internal(BASE + "house.tmx"));
         width = root.getIntAttribute("width") * root.getIntAttribute("tilewidth");
         height = root.getIntAttribute("height") * root.getIntAttribute("tileheight");
@@ -141,7 +149,73 @@ final class House13 implements Disposable {
         return "Дом №13  ·  Кв. 1";
     }
 
-    void draw(SpriteBatch batch, BitmapFont font, Place place, boolean onStairs) {
+    void updateHall(Place place, float x, float y, float delta) {
+        lampTime += delta;
+        Rectangle door = doors.get(place == Place.FIRST ? Door.RIGHT : Door.LEFT);
+        float dx = door.x + door.width / 2 - x;
+        float distance = Vector2.len(dx, door.y + door.height / 2 - y);
+        float near = MathUtils.clamp(1f - distance / 330f, 0, 1);
+        tv.setPan(MathUtils.clamp(dx / 400f, -.45f, .45f), .055f + .72f * near * near);
+        if (!tv.isPlaying()) tv.play();
+    }
+
+    void silence() {
+        tv.pause();
+        creak.stop();
+    }
+
+    void footstep() {
+        if (--stepsToCreak > 0) return;
+        creak.play(.25f, MathUtils.random(.72f, 1.14f), 0);
+        stepsToCreak = MathUtils.random(3, 6);
+    }
+
+    private record Landing(Texture scene, Texture backdrop) implements Disposable {
+        static Landing load(String file) {
+            Pixmap pixels = new Pixmap(Gdx.files.internal(BASE + file));
+            try {
+                Texture scene = IllustrationTexture.load(pixels);
+                // Уменьшаем копию один раз при загрузке, мягкий фон берёт цвета с этого же этажа.
+                while (pixels.getWidth() > 32) {
+                    Pixmap half = new Pixmap(pixels.getWidth() / 2, pixels.getHeight() / 2, Pixmap.Format.RGBA8888);
+                    half.setBlending(Pixmap.Blending.None);
+                    half.drawPixmap(pixels, 0, 0, pixels.getWidth(), pixels.getHeight(), 0, 0, half.getWidth(), half.getHeight());
+                    pixels.dispose();
+                    pixels = half;
+                }
+                return new Landing(scene, IllustrationTexture.load(pixels));
+            } finally {
+                pixels.dispose();
+            }
+        }
+
+        @Override public void dispose() {
+            scene.dispose();
+            backdrop.dispose();
+        }
+    }
+
+    private void drawLanding(SpriteBatch batch, boolean first, Texture glow, float viewWidth) {
+        Landing landing = first ? entrance : upstairs;
+        float phase = lampTime % 8.7f;
+        boolean dip = (phase > 1.1f && phase < 1.21f) || (phase > 1.32f && phase < 1.39f)
+            || (phase > 6.2f && phase < 6.34f);
+        float light = dip ? .25f : .95f + .05f * MathUtils.sin(lampTime * 9);
+        float fill = .21f + .08f * light;
+        batch.setColor(fill, fill, fill * 1.08f, 1);
+        batch.draw(landing.backdrop, entry.x - viewWidth / 2, hall.y - 100, viewWidth, hall.height + 200,
+            .08f, .8f, .92f, .04f);
+        batch.setColor(.87f + .13f * light, .9f + .1f * light, .96f, 1);
+        batch.draw(landing.scene, hall.x, hall.y, hall.width, hall.height);
+        float bulbY = hall.y + hall.height * .802f;
+        batch.setColor(1, .94f, .8f, .24f);
+        batch.draw(glow, hall.x + hall.width * .85f - 85, bulbY - 105, 170, 210);
+        batch.setColor(1, .92f, .75f, .55f * light);
+        batch.draw(glow, hall.x + hall.width * .15f - 110, bulbY - 128, 220, 256);
+        batch.setColor(Color.WHITE);
+    }
+
+    void draw(SpriteBatch batch, BitmapFont font, Place place, boolean onStairs, Texture glow, float viewWidth) {
         batch.setColor(Color.WHITE);
         font.getData().setScale(.8f);
         if (place == Place.FLAT) {
@@ -149,7 +223,7 @@ final class House13 implements Disposable {
             label(batch, font, Door.RETURN, "В подъезд");
         } else {
             boolean first = place == Place.FIRST;
-            batch.draw(first ? entrance : upstairs, hall.x, hall.y, hall.width, hall.height);
+            drawLanding(batch, first, glow, viewWidth);
             label(batch, font, Door.LEFT, first ? "№1" : "№3");
             label(batch, font, Door.RIGHT, first ? "№2" : "№4");
             if (!onStairs) label(batch, font, first ? Door.STAIRS : Door.DOWN, first ? "На 2-й этаж" : "На 1-й этаж");
@@ -205,6 +279,8 @@ final class House13 implements Disposable {
     }
 
     @Override public void dispose() {
+        tv.dispose();
+        creak.dispose();
         pixel.dispose();
         wood.dispose();
         stove.dispose();
