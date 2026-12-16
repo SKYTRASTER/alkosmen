@@ -9,8 +9,8 @@ public final class GdxDesktopLauncher {
 
     public static void main(String[] args) {
         Lwjgl3ApplicationConfiguration config = new Lwjgl3ApplicationConfiguration();
-        config.setTitle("Алкосмены — libGDX menu");
-        config.setWindowedMode(1672, 941);
+        config.setTitle("Алкосмены");
+        config.setWindowedMode(1280, 720);
         config.setResizable(true);
         config.useVsync(true);
         config.setForegroundFPS(60);

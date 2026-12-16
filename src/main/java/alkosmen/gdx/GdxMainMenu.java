@@ -1,69 +1,180 @@
 package alkosmen.gdx;
 
+import alkosmen.gdx.render.IllustrationTexture;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.Pixmap;
+import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator;
+import com.badlogic.gdx.scenes.scene2d.Group;
+import com.badlogic.gdx.scenes.scene2d.InputEvent;
 import com.badlogic.gdx.scenes.scene2d.Stage;
+import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
+import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
 import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
 import com.badlogic.gdx.utils.Disposable;
+import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.viewport.Viewport;
+
+import java.util.function.BooleanSupplier;
 
 public final class GdxMainMenu implements Disposable {
     private final Stage stage;
-    private final BitmapFont font;
-    private final Texture normalTexture;
-    private final Texture hoverTexture;
-    private final Texture downTexture;
+    private final BitmapFont font = createFont();
+    private final Texture plate = IllustrationTexture.load("alkosmen/ui/menu/zuevka_button.png");
+    private final Group home = new Group();
+    private final Group settings = new Group();
+    private final Group confirm = new Group();
+    private final TextButton start;
+    private final TextButton newGame;
+    private final TextButton save;
+    private final Group options = new Group();
+    private float savedTime;
+    private final Label error;
+    private int windowWidth, windowHeight;
 
-    public GdxMainMenu(Viewport viewport, Runnable onStart, Runnable onSettings, Runnable onExit) {
-        this.stage = new Stage(viewport);
-        this.font = createFont();
+    public GdxMainMenu(Viewport viewport, Runnable onNew, Runnable onContinue, Runnable onSceneTests,
+                       BooleanSupplier toggleMusic, BooleanSupplier onSave, Runnable onExit) {
+        stage = new Stage(viewport);
+        stage.addActor(home);
+        stage.addActor(settings);
+        stage.addActor(confirm);
+        settings.setVisible(false);
+        confirm.setVisible(false);
 
-        this.normalTexture = createButtonTexture(new Color(0.03f, 0.06f, 0.13f, 0.82f), new Color(0.25f, 0.90f, 1f, 0.80f));
-        this.hoverTexture = createButtonTexture(new Color(0.10f, 0.16f, 0.28f, 0.94f), new Color(0.35f, 0.95f, 1f, 1f));
-        this.downTexture = createButtonTexture(new Color(0.16f, 0.10f, 0.24f, 0.96f), new Color(1f, 0.78f, 0.35f, 1f));
+        var primary = style(true);
+        var secondary = style(false);
+        start = button(home, "ПРОДОЛЖИТЬ", 0, primary, onContinue);
+        newGame = button(home, "НОВАЯ ИГРА", 1, secondary, () -> {
+            if (start.isVisible()) showGroup(confirm);
+            else onNew.run();
+        });
+        save = button(home, "СОХРАНИТЬ", 2, secondary, null);
+        save.setVisible(false);
+        home.addActor(options);
+        button(options, "НАСТРОЙКИ", 2, secondary, () -> showGroup(settings));
+        button(options, "ВЫХОД", 3, secondary, onExit);
+        start.setVisible(false);
+        newGame.setStyle(primary);
+        home.setY(104f);
 
-        TextButton.TextButtonStyle style = new TextButton.TextButtonStyle();
-        style.font = font;
-        style.fontColor = Color.WHITE;
-        style.overFontColor = new Color(1f, 0.88f, 0.42f, 1f);
-        style.downFontColor = new Color(1f, 0.72f, 0.30f, 1f);
-        style.up = new TextureRegionDrawable(normalTexture);
-        style.over = new TextureRegionDrawable(hoverTexture);
-        style.down = new TextureRegionDrawable(downTexture);
+        var warning = new Label("ТЕКУЩИЙ ПРОГРЕСС\nБУДЕТ ПОТЕРЯН", new Label.LabelStyle(font, Color.valueOf("ffdb9c")));
+        warning.setFontScale(.74f);
+        warning.setAlignment(Align.center);
+        warning.setBounds(148, 477, 430, 90);
+        confirm.addActor(warning);
+        // Повторный клик на месте «Новой игры» не должен стереть прохождение.
+        button(confirm, "ОТМЕНА", 1, primary, () -> showGroup(home));
+        button(confirm, "НАЧАТЬ ЗАНОВО", 2, secondary, () -> {
+            showGroup(home);
+            onNew.run();
+        });
+        error = new Label("", new Label.LabelStyle(font, Color.valueOf("ffb29c")));
+        error.setFontScale(.62f);
+        error.setAlignment(Align.center);
+        error.setBounds(70, 96, 586, 66);
+        home.addActor(error);
+        onClick(save, () -> {
+            boolean ok = onSave.getAsBoolean();
+            save.setText(ok ? "СОХРАНЕНО" : "СОХРАНИТЬ");
+            savedTime = 2f;
+            showError(ok ? "" : "НЕ УДАЛОСЬ СОХРАНИТЬ ИГРУ");
+        });
 
-        float x = 105f;
-        float width = 300f;
-        float height = 58f;
-        float gap = 18f;
-        float startY = 500f;
-
-        addButton("Старт", x, startY, width, height, style, onStart);
-        addButton("Настройки", x, startY - height - gap, width, height, style, onSettings);
-        addButton("Выход", x, startY - (height + gap) * 2f, width, height, style, onExit);
-
-        Gdx.input.setInputProcessor(stage);
+        TextButton music = button(settings, "МУЗЫКА   ВКЛ", 0, secondary, null);
+        onClick(music, () -> music.setText(toggleMusic.getAsBoolean() ? "МУЗЫКА   ВКЛ" : "МУЗЫКА   ВЫКЛ"));
+        TextButton screen = button(settings, "НА ВЕСЬ ЭКРАН", 1, secondary, null);
+        onClick(screen, () -> {
+            if (Gdx.graphics.isFullscreen()) {
+                Gdx.graphics.setWindowedMode(windowWidth, windowHeight);
+            } else {
+                windowWidth = Gdx.graphics.getWidth();
+                windowHeight = Gdx.graphics.getHeight();
+                Gdx.graphics.setFullscreenMode(Gdx.graphics.getDisplayMode());
+            }
+            screen.setText(Gdx.graphics.isFullscreen() ? "В ОКНЕ" : "НА ВЕСЬ ЭКРАН");
+        });
+        button(settings, "ТЕСТЫ СЦЕН", 2, secondary, () -> {
+            closeSubmenu();
+            onSceneTests.run();
+        });
+        button(settings, "НАЗАД", 3, secondary, this::closeSubmenu);
     }
 
-    private void addButton(String text, float x, float y, float width, float height,
-                           TextButton.TextButtonStyle style, Runnable action) {
+    private void showGroup(Group group) {
+        home.setVisible(group == home);
+        settings.setVisible(group == settings);
+        confirm.setVisible(group == confirm);
+    }
+
+    boolean closeSubmenu() {
+        if (home.isVisible()) return false;
+        showGroup(home);
+        return true;
+    }
+
+    void enableContinue() {
+        start.setVisible(true);
+        home.setY(0);
+        newGame.setStyle(style(false));
+    }
+
+    void showError(String message) {
+        error.setText(message);
+    }
+
+    void showPause(boolean saved) {
+        save.setVisible(true);
+        save.setText("СОХРАНИТЬ");
+        options.setY(-104f);
+        error.setY(0);
+        showError(saved ? "" : "НЕ УДАЛОСЬ СОХРАНИТЬ ИГРУ");
+    }
+
+    private TextButton button(Group group, String text, int row, TextButton.TextButtonStyle style, Runnable action) {
         TextButton button = new TextButton(text, style);
-        button.setBounds(x, y, width, height);
-        button.addListener(event -> {
-            if (!event.toString().equals("touchDown")) {
-                return false;
+        button.setBounds(148f, 477f - row * 104f, 430f, 90f);
+        if (action != null) onClick(button, action);
+        group.addActor(button);
+        return button;
+    }
+
+    private static void onClick(TextButton button, Runnable action) {
+        button.addListener(new ClickListener() {
+            @Override public void clicked(InputEvent event, float x, float y) {
+                action.run();
             }
-            action.run();
-            return true;
         });
-        stage.addActor(button);
+    }
+
+    private TextButton.TextButtonStyle style(boolean primary) {
+        var style = new TextButton.TextButtonStyle();
+        style.font = font;
+        style.fontColor = Color.valueOf(primary ? "ffd694" : "edd9ba");
+        style.overFontColor = Color.valueOf("fff4ce");
+        // Верхняя и нижняя пятые части PNG — прозрачные поля.
+        int margin = plate.getHeight() / 5 - 4;
+        var face = new TextureRegionDrawable(new TextureRegion(plate, 0, margin,
+            plate.getWidth(), plate.getHeight() - 2 * margin));
+        style.up = face.tint(Color.valueOf(primary ? "fff6da" : "c4c6c4"));
+        style.over = face;
+        style.down = face.tint(Color.valueOf("d4b28b"));
+        style.pressedOffsetY = -2f;
+        return style;
+    }
+    public void activate() { Gdx.input.setInputProcessor(stage); }
+
+    public void deactivate() {
+        if (Gdx.input.getInputProcessor() == stage) Gdx.input.setInputProcessor(null);
     }
 
     public void render(float delta) {
+        if (savedTime > 0) {
+            savedTime -= delta;
+            if (savedTime <= 0) save.setText("СОХРАНИТЬ");
+        }
         stage.act(delta);
         stage.draw();
     }
@@ -73,55 +184,28 @@ public final class GdxMainMenu implements Disposable {
     }
 
     private static BitmapFont createFont() {
-        String[] candidates = {
-            "C:/Windows/Fonts/arial.ttf",
-            "C:/Windows/Fonts/segoeui.ttf"
-        };
-
-        for (String path : candidates) {
-            if (!Gdx.files.absolute(path).exists()) {
-                continue;
+        for (String path : new String[] {"C:/Windows/Fonts/arialbd.ttf", "C:/Windows/Fonts/segoeuib.ttf",
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+                "/System/Library/Fonts/Supplemental/Arial Bold.ttf"}) {
+            if (!Gdx.files.absolute(path).exists()) continue;
+            var generator = new FreeTypeFontGenerator(Gdx.files.absolute(path));
+            try {
+                var parameter = new FreeTypeFontGenerator.FreeTypeFontParameter();
+                parameter.size = 35;
+                parameter.characters = " АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ";
+                parameter.minFilter = parameter.magFilter = Texture.TextureFilter.Linear;
+                return generator.generateFont(parameter);
+            } finally {
+                generator.dispose();
             }
-
-            FreeTypeFontGenerator generator = new FreeTypeFontGenerator(Gdx.files.absolute(path));
-            FreeTypeFontGenerator.FreeTypeFontParameter parameter = new FreeTypeFontGenerator.FreeTypeFontParameter();
-            parameter.size = 32;
-            parameter.characters =
-                "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz" +
-                "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ" +
-                "абвгдеёжзийклмнопрстуфхцчшщъыьэюя" +
-                "0123456789 -_.,!?";
-            BitmapFont result = generator.generateFont(parameter);
-            generator.dispose();
-            return result;
         }
-
-        BitmapFont fallback = new BitmapFont();
-        fallback.getData().setScale(2f);
-        return fallback;
+        return alkosmen.gdx.ui.ObjectiveHud.createRussianFont();
     }
 
-    private static Texture createButtonTexture(Color fill, Color border) {
-        Pixmap pixmap = new Pixmap(300, 58, Pixmap.Format.RGBA8888);
-        pixmap.setColor(fill);
-        pixmap.fill();
-        pixmap.setColor(border);
-        pixmap.drawRectangle(0, 0, 299, 57);
-
-        Texture texture = new Texture(pixmap);
-        pixmap.dispose();
-        return texture;
-    }
-
-    @Override
-    public void dispose() {
-        if (Gdx.input.getInputProcessor() == stage) {
-            Gdx.input.setInputProcessor(null);
-        }
+    @Override public void dispose() {
+        deactivate();
         stage.dispose();
         font.dispose();
-        normalTexture.dispose();
-        hoverTexture.dispose();
-        downTexture.dispose();
+        plate.dispose();
     }
 }

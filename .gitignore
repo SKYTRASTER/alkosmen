@@ -40,3 +40,6 @@ previous-compilation-data.bin
 *.keystore
 IdeaProjects.lnk
 install_intel_missing_drivers.*
+
+# Локальные дорожки квартирного радио, создаются через tools/Prepare-ApartmentRadio.ps1
+/src/main/resources/alkosmen/sounds/zuevka/apartment_1*.ogg
