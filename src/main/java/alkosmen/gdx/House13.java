@@ -19,11 +19,15 @@ import com.badlogic.gdx.utils.XmlReader;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
+import java.util.Locale;
 
 /** Оба этажа используют одну планировку. Позиции на карте задаются в Tiled. */
 final class House13 implements Disposable {
     enum Place { YARD, FIRST, SECOND, FLAT }
     enum Door { LEFT, RIGHT, STAIRS, DOWN, YARD, RETURN }
+    enum DoorSound { HALL_OPEN, HALL_CLOSE, FLAT_OPEN, FLAT_CLOSE, DOOR_LOCKED }
+    private final EnumMap<DoorSound, Sound> doorSounds = new EnumMap<>(DoorSound.class);
+    private Sound lastDoor;
     private final EnumMap<Door, Rectangle> doors = new EnumMap<>(Door.class);
     private static final String BASE = "alkosmen/maps/zuevka/house_13/";
     private record Room(Rectangle area, String name, int material) {}
@@ -42,10 +46,15 @@ final class House13 implements Disposable {
     private final Texture pixel;
     private final Rectangle hall = new Rectangle(), walk = new Rectangle();
     final Vector2 entry = new Vector2();
+    final HallCat cat = new HallCat();
     final float width, height;
 
     House13() {
         tv.setLooping(true);
+        for (DoorSound sound : DoorSound.values()) {
+            String path = "alkosmen/sounds/zuevka/" + sound.name().toLowerCase(Locale.ROOT) + ".ogg";
+            doorSounds.put(sound, Gdx.audio.newSound(Gdx.files.internal(path)));
+        }
         var root = new XmlReader().parse(Gdx.files.internal(BASE + "house.tmx"));
         width = root.getIntAttribute("width") * root.getIntAttribute("tilewidth");
         height = root.getIntAttribute("height") * root.getIntAttribute("tileheight");
@@ -82,6 +91,7 @@ final class House13 implements Disposable {
                         solids.add(new Rectangle(r.x + w * .24f, r.y, w * .52f, h * .75f));
                     }
                     case "entry" -> r.getCenter(entry);
+                    case "cat" -> cat.place(r);
                     case "LEFT", "RIGHT", "STAIRS", "DOWN", "YARD", "RETURN" ->
                         doors.put(Door.valueOf(object.getAttribute("type")), r);
                 }
@@ -132,7 +142,7 @@ final class House13 implements Disposable {
     }
 
     boolean blocks(Place place, Rectangle feet) {
-        if (place != Place.FLAT) return !walk.contains(feet);
+        if (place != Place.FLAT) return !walk.contains(feet) || (place == Place.FIRST && cat.blocks(feet));
         for (Rectangle wall : walls) if (wall.overlaps(feet)) return true;
         for (Rectangle solid : solids) if (solid.overlaps(feet)) return true;
         for (Room room : rooms) {
@@ -150,6 +160,7 @@ final class House13 implements Disposable {
     }
 
     void updateHall(Place place, float x, float y, float delta) {
+        if (place == Place.FIRST) cat.update(delta);
         lampTime += delta;
         Rectangle door = doors.get(place == Place.FIRST ? Door.RIGHT : Door.LEFT);
         float dx = door.x + door.width / 2 - x;
@@ -160,8 +171,21 @@ final class House13 implements Disposable {
     }
 
     void silence() {
+        if (lastDoor != null) lastDoor.stop();
+        cat.stop();
         tv.pause();
         creak.stop();
+    }
+
+    void playDoor(DoorSound sound) {
+        if (lastDoor != null) lastDoor.stop();
+        lastDoor = doorSounds.get(sound);
+        lastDoor.play(switch (sound) {
+            case FLAT_CLOSE -> .28f;
+            case HALL_CLOSE -> .4f;
+            case HALL_OPEN -> .55f;
+            case FLAT_OPEN, DOOR_LOCKED -> .8f;
+        });
     }
 
     void footstep() {
@@ -203,7 +227,7 @@ final class House13 implements Disposable {
         float light = dip ? .25f : .95f + .05f * MathUtils.sin(lampTime * 9);
         float fill = .21f + .08f * light;
         batch.setColor(fill, fill, fill * 1.08f, 1);
-        batch.draw(landing.backdrop, entry.x - viewWidth / 2, hall.y - 100, viewWidth, hall.height + 200,
+        batch.draw(landing.backdrop, entry.x - viewWidth / 2 - 2, hall.y - 100, viewWidth + 4, hall.height + 200,
             .08f, .8f, .92f, .04f);
         batch.setColor(.87f + .13f * light, .9f + .1f * light, .96f, 1);
         batch.draw(landing.scene, hall.x, hall.y, hall.width, hall.height);
@@ -262,6 +286,18 @@ final class House13 implements Disposable {
         for (Rectangle r : stoves) batch.draw(stove, r.x, r.y, r.width, r.height);
     }
 
+    void drawCatHint(SpriteBatch batch, BitmapFont font) {
+        float x = cat.x(), y = cat.y() + cat.bounds.height + 23;
+        batch.setColor(.18f, .11f, .07f, .92f);
+        batch.draw(pixel, x - 58, y - 14, 116, 28);
+        batch.setColor(Color.WHITE);
+        font.getData().setScale(.8f);
+        font.setColor(1f, .91f, .72f, 1f);
+        font.draw(batch, "Погладить", x - 58, y + font.getCapHeight() / 2, 116, Align.center, false);
+        font.getData().setScale(1);
+        font.setColor(Color.WHITE);
+    }
+
     private void label(SpriteBatch batch, BitmapFont font, Door door, String text) {
         Rectangle r = doors.get(door);
         float x = r.x + r.width / 2, y = r.y + r.height / 2;
@@ -279,6 +315,8 @@ final class House13 implements Disposable {
     }
 
     @Override public void dispose() {
+        cat.dispose();
+        for (Sound sound : doorSounds.values()) sound.dispose();
         tv.dispose();
         creak.dispose();
         pixel.dispose();

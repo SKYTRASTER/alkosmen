@@ -13,6 +13,7 @@ import com.badlogic.gdx.graphics.Texture;
 import alkosmen.gdx.ZuevkaCursors.Kind;
 import alkosmen.gdx.House13.Place;
 import alkosmen.gdx.House13.Door;
+import alkosmen.gdx.House13.DoorSound;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
@@ -145,12 +146,14 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private final List<TextureRegion> spriteRegions = new ArrayList<>();
     private AlkosmenPlayer hero;
     private SoundEffectPlayer stepSound;
+    private PassingTrain train;
     private float cameraOffsetX;
     private float cameraOffsetY;
     private ZuevkaSectorMap map;
     private boolean showDebug;
     private ZuevkaCursors cursors;
     private boolean hoveringStash;
+    private boolean hoveringCat;
     private Texture letterClosed;
     private Texture letterOpen;
     private Texture mapEnvelope;
@@ -297,7 +300,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             hero.reset(map.entrance.x(), map.entrance.y());
         }
         enterHouse();
-        useDoor(Door.LEFT);
+        changePlace(Place.FLAT, house.approach(Door.RETURN));
     }
 
     private void queueTile(String path) {
@@ -337,6 +340,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         hudFont.getData().setScale(1f);
         bottleSound = Gdx.audio.newSound(Gdx.files.internal("alkosmen/sounds/scratch_bottle.wav"));
         gnomeVoice = Gdx.audio.newSound(Gdx.files.internal("alkosmen/sounds/zuevka/gnome_phrase.ogg"));
+        train = new PassingTrain();
         binSounds = new BinSounds();
         camera = new OrthographicCamera();
         viewport = new FitViewport(VIEW_WIDTH, VIEW_HEIGHT, camera);
@@ -361,6 +365,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
 
     @Override public void pause() {
         if (house != null) house.silence();
+        if (train != null) train.stop();
     }
 
     private void footstep() {
@@ -413,6 +418,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         boolean overMenu = onMenu != null && buttonsVisible && menuButton.contains(mouse);
         boolean free = letterStage == 0 && !overDialogue && !overBag && !overMap && !overMenu;
         boolean world = place == Place.YARD && free;
+        hoveringCat = free && place == Place.FIRST && house.cat.bounds.contains(mouse);
         Door indoorDoor = place != Place.YARD && free ? house.at(place, mouse) : null;
         boolean overStash = world && targetBottle != null && stashHitbox.contains(mouse);
         Rectangle mailbox = map.layout.has("mailbox") ? map.layout.get("mailbox") : null;
@@ -430,7 +436,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         if (bin != null && !bin.isBin()) bin = null;
         hoveringStash = overStash;
         Kind cursor = Kind.NORMAL;
-        if (hoveredItem != null || (letterStage > 0 && letterClose.contains(mouse))) cursor = Kind.INTERACT;
+        if (hoveringCat || hoveredItem != null || (letterStage > 0 && letterClose.contains(mouse))) cursor = Kind.INTERACT;
         else if (overDoor || indoorDoor != null) cursor = Kind.DOOR;
         else if (overGnome && gnomeQuest.offersQuest()) cursor = Kind.QUEST_NEW;
         else if (overGnome && gnomeQuest.readyToReturn()) cursor = Kind.QUEST_TURNIN;
@@ -496,6 +502,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             }
         } else if (keyboard) {
             gnomeSelected = false;
+            if (place == Place.FIRST) house.cat.stop();
             stopWalking();
         } else if (click && overDialogue) {
             if (hoveredReply != null) {
@@ -505,7 +512,17 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
                 questMessageTime = 0f;
             }
         } else if (click && place != Place.YARD && free) {
-            if (indoorDoor != null) {
+            if (hoveringCat) {
+                HallCat cat = house.cat;
+                if (!cat.petting()) {
+                    cat.call();
+                    walkTo(cat.approachX(), cat.y(), new Approach(cat.approachX(), cat.y(), 1f, () -> {
+                        hero.faceRight();
+                        questMessageTime = 0;
+                        cat.pet();
+                    }));
+                }
+            } else if (indoorDoor != null) {
                 Vector2 target = house.approach(indoorDoor);
                 walkTo(target.x, target.y, new Approach(target.x, target.y, 8, () -> useDoor(indoorDoor)));
             } else if (mouse.x >= 0 && mouse.x < house.width && mouse.y >= 0 && mouse.y < house.height) {
@@ -525,7 +542,11 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
                     new Approach(stashX, stashY, STASH_RADIUS, () -> collectStash(targetBottle)));
             } else if (overDoor) {
                 var door = map.entrance;
-                walkTo(door.x(), door.y(), new Approach(door.x(), door.y(), door.radius(), this::enterHouse));
+                walkTo(door.x(), door.y(), new Approach(door.x(), door.y(), door.radius(), () -> {
+                    enterHouse();
+                    house.playDoor(DoorSound.HALL_OPEN);
+                    train.pass();
+                }));
             } else if (landmark != null) {
                 walkTo(landmark.x(), landmark.y(), new Approach(landmark.x(), landmark.y(), landmark.radius(),
                     () -> inspectLandmark(landmark.spot())));
@@ -651,14 +672,23 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
         viewport.apply();
         camera.update();
-        batch.setProjectionMatrix(camera.combined);
+        boolean quiet = place == Place.FLAT || questMessageTime > 0 || (place == Place.FIRST && house.cat.petting());
+        batch.setProjectionMatrix(train.worldProjection(camera.combined, inHall(), quiet));
         batch.setShader(detailShader);
         batch.begin();
         if (place != Place.YARD) {
             house.draw(batch, hudFont, place, onStairs, lampGlow, VIEW_WIDTH);
             drawShadow(hero.x(), hero.y(), 54, 14, 0, 1f);
-            hero.render(batch);
+            if (place == Place.FIRST) {
+                HallCat cat = house.cat;
+                drawShadow(cat.x() + 5, cat.y(), 48, 12, 0, 1f);
+                if (!cat.petting() && hero.y() > cat.y()) hero.render(batch);
+                cat.draw(batch);
+                if (!cat.petting() && hero.y() <= cat.y()) hero.render(batch);
+                if (hoveringCat && !cat.petting() && !onStairs) house.drawCatHint(batch, hudFont);
+            } else hero.render(batch);
             batch.end();
+            batch.setProjectionMatrix(camera.combined);
             batch.setShader(null);
             return;
         }
@@ -1020,6 +1050,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     }
 
     private void walkTo(float x, float y, Approach action) {
+        if (place == Place.FIRST && house.cat.petting()) house.cat.stop();
         pending = action;
         routeIndex = 0;
         route = action != null && action.reached(hero) ? List.of()
@@ -1042,7 +1073,9 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private void changePlace(Place destination, Vector2 spawn) {
         stopWalking();
         place = destination;
+        hoveringCat = false;
         if (!inHall()) house.silence();
+        else if (place == Place.SECOND) house.cat.stop();
         gnomeSelected = nearGnome = questOfferVisible = false;
         questMessageTime = rewardTime = cameraOffsetX = cameraOffsetY = 0;
         gnomeVoice.stop();
@@ -1055,8 +1088,14 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
 
     private void useDoor(Door door) {
         switch (door) {
-            case YARD -> changePlace(Place.YARD, porch);
-            case RETURN -> changePlace(Place.FIRST, house.approach(Door.LEFT));
+            case YARD -> {
+                changePlace(Place.YARD, porch);
+                house.playDoor(DoorSound.HALL_CLOSE);
+            }
+            case RETURN -> {
+                changePlace(Place.FIRST, house.approach(Door.LEFT));
+                house.playDoor(DoorSound.FLAT_CLOSE);
+            }
             case STAIRS, DOWN -> {
                 questMessageTime = 0;
                 arriving = false;
@@ -1067,11 +1106,14 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             }
             case LEFT, RIGHT -> {
                 if (place != Place.FIRST || door != Door.LEFT) {
+                    house.playDoor(DoorSound.DOOR_LOCKED);
                     showMessage("Алкосмен: Тут соседи. Закрыто.", 3f, false);
                 } else if (!bag.hasHouseKey()) {
+                    house.playDoor(DoorSound.DOOR_LOCKED);
                     showMessage("Алкосмен: Закрыто. Нужен ключ от квартиры.", 4f, false);
                 } else {
                     changePlace(Place.FLAT, house.approach(Door.RETURN));
+                    house.playDoor(DoorSound.FLAT_OPEN);
                 }
             }
         }
@@ -1602,6 +1644,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     @Override public void dispose() {
         if (cursors != null) cursors.dispose();
         if (gnomeVoice != null) gnomeVoice.dispose();
+        if (train != null) train.dispose();
         if (binSounds != null) binSounds.dispose();
         if (manhole != null) manhole.dispose();
         if (firstDrink != null) firstDrink.dispose();

@@ -16,5 +16,6 @@
   <object id="32" type="DOWN" name="Спуск" x="978" y="370" width="143" height="147"/>
   <object id="30" type="YARD" name="Во двор" x="930" y="823" width="140" height="75"/>
   <object id="31" type="entry" name="Вход в дом" x="990" y="735" width="20" height="20"/>
+  <object id="32" type="cat" name="Кот у второй квартиры" x="1068" y="735" width="48" height="60"/>
  </objectgroup>
 </map>
