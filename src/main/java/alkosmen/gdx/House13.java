@@ -190,7 +190,7 @@ final class House13 implements Disposable {
 
     void footstep() {
         if (--stepsToCreak > 0) return;
-        creak.play(.25f, MathUtils.random(.72f, 1.14f), 0);
+        creak.play(.12f, MathUtils.random(.82f, 1.08f), 0);
         stepsToCreak = MathUtils.random(3, 6);
     }
 

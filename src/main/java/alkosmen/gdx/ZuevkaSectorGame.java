@@ -1,6 +1,5 @@
 package alkosmen.gdx;
 
-import alkosmen.audio.SoundEffectPlayer;
 import alkosmen.gdx.render.IllustrationTexture;
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
@@ -72,6 +71,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private BitmapFont hudFont;
     private Sound bottleSound;
     private Sound gnomeVoice;
+    private Sound stashVoice;
     private BinSounds binSounds;
     private boolean nearGnome;
     private boolean gnomeRevealed;
@@ -145,7 +145,9 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private ShaderProgram detailShader;
     private final List<TextureRegion> spriteRegions = new ArrayList<>();
     private AlkosmenPlayer hero;
-    private SoundEffectPlayer stepSound;
+    private final Sound[] footsteps = new Sound[6];
+    private int lastStep;
+    private float stepCooldown;
     private PassingTrain train;
     private float cameraOffsetX;
     private float cameraOffsetY;
@@ -340,6 +342,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         hudFont.getData().setScale(1f);
         bottleSound = Gdx.audio.newSound(Gdx.files.internal("alkosmen/sounds/scratch_bottle.wav"));
         gnomeVoice = Gdx.audio.newSound(Gdx.files.internal("alkosmen/sounds/zuevka/gnome_phrase.ogg"));
+        stashVoice = Gdx.audio.newSound(Gdx.files.internal("alkosmen/sounds/zuevka/gnome_stash.ogg"));
         train = new PassingTrain();
         binSounds = new BinSounds();
         camera = new OrthographicCamera();
@@ -350,10 +353,10 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         cursors = new ZuevkaCursors();
         hero = new AlkosmenPlayer(map.spawnX, map.spawnY);
         hero.setVisibleHeight(90f);
-        try {
-            stepSound = new SoundEffectPlayer("/alkosmen/sounds/step.wav");
-        } catch (RuntimeException e) {
-            Gdx.app.error("Zuevka", "Не удалось загрузить звук шагов", e);
+        for (int i = 0; i < footsteps.length; i++) {
+            String surface = i < 3 ? "yard" : "wood";
+            footsteps[i] = Gdx.audio.newSound(Gdx.files.internal(
+                "alkosmen/sounds/zuevka/step_" + surface + "_" + i % 3 + ".wav"));
         }
         if (map.blocks(hero.collisionBody())) throw new IllegalStateException("Sector spawn is blocked");
         follow();
@@ -364,17 +367,24 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     }
 
     @Override public void pause() {
+        if (stashVoice != null) stashVoice.stop();
+        for (Sound step : footsteps) if (step != null) step.stop();
         if (house != null) house.silence();
         if (train != null) train.stop();
     }
 
     private void footstep() {
-        if (stepSound != null) stepSound.play();
+        if (stepCooldown > 0) return;
+        stepCooldown = .27f;
+        lastStep = (lastStep + MathUtils.random(1, 2)) % 3;
+        Sound step = footsteps[(place == Place.YARD ? 0 : 3) + lastStep];
+        step.play(MathUtils.random(.25f, .33f), MathUtils.random(.94f, 1.05f), 0f);
         if (inHall()) house.footstep();
     }
 
     @Override public void render() {
         float delta = Math.min(Gdx.graphics.getDeltaTime(), .05f);
+        stepCooldown = Math.max(0, stepCooldown - delta);
         if (inHall()) house.updateHall(place, hero.x(), hero.y(), delta);
         if (letterStage == 2) letterAnimation = Math.min(1f, letterAnimation + delta * 1.5f);
         smokeTime += delta;
@@ -447,13 +457,11 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         cursors.show(cursor);
         boolean click = Gdx.input.isButtonJustPressed(Input.Buttons.LEFT);
         if (letterStage == 0 && Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE) && questMessageTime > 0f) {
-            questOfferVisible = false;
-            questMessageTime = 0f;
+            closeDialogue();
         } else if (onMenu != null && buttonsVisible && (click && overMenu || Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE))) {
             cursors.reset();
             gnomeVoice.stop();
             binSounds.stop();
-            if (stepSound != null) stepSound.stop();
             pause();
             onMenu.run();
             return;
@@ -469,6 +477,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         boolean toggleBag = !apartmentPreview && (Gdx.input.isKeyJustPressed(Input.Keys.I) || (click && overBag));
         boolean toggleMap = !apartmentPreview && (Gdx.input.isKeyJustPressed(Input.Keys.M) || (click && overMap));
         if (toggleBag || toggleMap) {
+            if (questOfferVisible) closeDialogue();
             stopWalking();
             keyboard = false;
             if (toggleBag) {
@@ -508,8 +517,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             if (hoveredReply != null) {
                 answer(hoveredReply);
             } else if (overClose || !questOfferVisible) {
-                questOfferVisible = false;
-                questMessageTime = 0f;
+                closeDialogue();
             }
         } else if (click && place != Place.YARD && free) {
             if (hoveringCat) {
@@ -570,8 +578,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         if (!questOfferVisible) questMessageTime = Math.max(0f, questMessageTime - delta);
         if (questMessageTime > 0f && Vector2.dst2(hero.x(), hero.y(), messageX, messageY)
                 > MESSAGE_CLOSE_DISTANCE * MESSAGE_CLOSE_DISTANCE) {
-            questMessageTime = 0f;
-            questOfferVisible = false;
+            closeDialogue();
         }
         if (place == Place.YARD && !gnomeRevealed && gnomeBounds != null && map.entrance != null && letterStage == 0
                 && map.entrance.inRange(hero.x(), hero.y())) {
@@ -1076,8 +1083,9 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         hoveringCat = false;
         if (!inHall()) house.silence();
         else if (place == Place.SECOND) house.cat.stop();
-        gnomeSelected = nearGnome = questOfferVisible = false;
-        questMessageTime = rewardTime = cameraOffsetX = cameraOffsetY = 0;
+        closeDialogue();
+        gnomeSelected = nearGnome = false;
+        rewardTime = cameraOffsetX = cameraOffsetY = 0;
         gnomeVoice.stop();
         binSounds.stop();
         hero.reset(spawn.x, spawn.y);
@@ -1180,6 +1188,10 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         questOfferVisible = offer;
         if (!handingIn && !gnomeQuest.finished()) gnomeChoices(false);
         if (offer) {
+            if (gnomeQuest.job() == GnomeQuest.Job.STASH) {
+                gnomeVoice.stop();
+                stashVoice.play(.85f);
+            }
             Color ink = new Color(.35f, .20f, .06f, 1f);
             offerTitleLayout.setText(hudFont, gnomeQuest.offerTitle(), ink, 0, Align.left, false);
             offerObjectiveLayout.setText(hudFont, gnomeQuest.offerObjective(), ink, 0, Align.left, false);
@@ -1218,6 +1230,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
                 save(false);
             }
             case ASK -> {
+                stashVoice.stop();
                 setDialogueText(gnomeQuest.excuse());
                 gnomeChoices(true);
                 questMessageTime = 7f;
@@ -1240,9 +1253,15 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             viewport.getWorldWidth() - 250f, Align.left, true);
     }
 
-    private void showMessage(String text, float duration, boolean atGnome) {
+    private void closeDialogue() {
+        if (questOfferVisible) stashVoice.stop();
         choices.clear();
         questOfferVisible = false;
+        questMessageTime = 0f;
+    }
+
+    private void showMessage(String text, float duration, boolean atGnome) {
+        closeDialogue();
         int separator = text.indexOf(':');
         String speaker = separator < 0 ? "" : text.substring(0, separator);
         String dialogue = separator < 0 ? text : text.substring(separator + 1).trim();
@@ -1644,12 +1663,13 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     @Override public void dispose() {
         if (cursors != null) cursors.dispose();
         if (gnomeVoice != null) gnomeVoice.dispose();
+        if (stashVoice != null) stashVoice.dispose();
         if (train != null) train.dispose();
         if (binSounds != null) binSounds.dispose();
         if (manhole != null) manhole.dispose();
         if (firstDrink != null) firstDrink.dispose();
         if (house != null) house.dispose();
-        if (stepSound != null) stepSound.dispose();
+        for (Sound step : footsteps) if (step != null) step.dispose();
         if (hero != null) hero.dispose();
         for (Texture texture : tmxTextures.values()) texture.dispose();
         for (Pixmap pixels : yardPixels) pixels.dispose();
