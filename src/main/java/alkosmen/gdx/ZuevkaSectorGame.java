@@ -97,12 +97,17 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private final GlyphLayout messageLayout = new GlyphLayout();
     private final GlyphLayout speakerLayout = new GlyphLayout();
     private final GlyphLayout objectiveLayout = new GlyphLayout();
-    private final GlyphLayout acceptLayout = new GlyphLayout();
-    private final GlyphLayout declineLayout = new GlyphLayout();
+    private enum Reply {
+        ACCEPT("Ладно, берусь"), ASK("А сам-то?"), REPEAT("Что делать?"), LATER("Давай позже"),
+        DISMISS("Иди нахуй"), OK("Понял"), SORRY("Извините, ошибся номером"), RETORT("Сам иди нахуй!");
+
+        final String text;
+        Reply(String text) { this.text = text; }
+    }
+    private record Choice(Reply reply, Rectangle bounds, GlyphLayout label) {}
+    private final List<Choice> choices = new ArrayList<>();
     private final GlyphLayout offerTitleLayout = new GlyphLayout();
     private final GlyphLayout offerObjectiveLayout = new GlyphLayout();
-    private final Rectangle acceptButton = new Rectangle();
-    private final Rectangle declineButton = new Rectangle();
     private final Rectangle dialogueClose = new Rectangle();
     private final Rectangle dialogueBounds = new Rectangle();
     private final GlyphLayout heroNameLayout = new GlyphLayout();
@@ -330,8 +335,6 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         heroNameLayout.setText(hudFont, "Алкосмен");
         gnomeNameLayout.setText(hudFont, "Гном-пиздабол");
         hudFont.getData().setScale(1f);
-        acceptLayout.setText(hudFont, "Принять");
-        declineLayout.setText(hudFont, "Отказаться");
         bottleSound = Gdx.audio.newSound(Gdx.files.internal("alkosmen/sounds/scratch_bottle.wav"));
         gnomeVoice = Gdx.audio.newSound(Gdx.files.internal("alkosmen/sounds/zuevka/gnome_phrase.ogg"));
         binSounds = new BinSounds();
@@ -401,6 +404,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         }
         boolean overDialogue = letterStage == 0 && dialogueVisible() && dialogueBounds.contains(mouse);
         boolean overClose = overDialogue && dialogueClose.contains(mouse);
+        Reply hoveredReply = overDialogue ? replyAt(mouse) : null;
         boolean buttonsVisible = !apartmentPreview && letterStage == 0 && questMessageTime <= 0f;
         boolean overBag = buttonsVisible && bagButton.contains(mouse);
         hoveredItem = letterStage == 4 ? BackpackView.itemAt(mouse.x - camera.position.x + PANEL_WIDTH / 2,
@@ -431,7 +435,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         else if (overGnome && gnomeQuest.offersQuest()) cursor = Kind.QUEST_NEW;
         else if (overGnome && gnomeQuest.readyToReturn()) cursor = Kind.QUEST_TURNIN;
         else if (overGnome || overMailbox || overStash || bin != null || landmark != null || overBag || overMap || overMenu || overClose
-            || (overDialogue && questOfferVisible && (acceptButton.contains(mouse) || declineButton.contains(mouse)))) {
+            || hoveredReply != null) {
             cursor = Kind.INTERACT;
         }
         cursors.show(cursor);
@@ -494,11 +498,9 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             gnomeSelected = false;
             stopWalking();
         } else if (click && overDialogue) {
-            if (questOfferVisible && acceptButton.contains(mouse)) {
-                gnomeQuest.accept();
-                talkToGnome();
-                save(false);
-            } else if (overClose || !questOfferVisible || declineButton.contains(mouse)) {
+            if (hoveredReply != null) {
+                answer(hoveredReply);
+            } else if (overClose || !questOfferVisible) {
                 questOfferVisible = false;
                 questMessageTime = 0f;
             }
@@ -592,7 +594,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         saveNoticeTime = Math.max(0f, saveNoticeTime - delta);
         if (saves != null && saveTimer >= 5f) save(false);
         if (!apartmentPreview && letterStage == 0 && questMessageTime <= 0f) drawControls(overBag, overMap, overMenu);
-        drawQuestMessage(overClose);
+        drawQuestMessage(overClose, hoveredReply);
         if (letterStage > 0) drawLetter();
     }
 
@@ -819,6 +821,10 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         showMessage(message.contains(":") ? message : "Алкосмен: " + message, 5f, false);
         if (spot == GnomeQuest.Spot.MANHOLE) {
             messageAtManhole = true;
+            if (gnomeQuest.readyToReturn()) {
+                setChoices(Reply.SORRY, Reply.RETORT);
+                questMessageTime = 9f;
+            }
             hero.faceRight();
             manhole.knock();
         }
@@ -1130,6 +1136,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         int before = bag.rubles();
         showMessage(gnomeQuest.talk(), 7f, true);
         questOfferVisible = offer;
+        if (!handingIn && !gnomeQuest.finished()) gnomeChoices(false);
         if (offer) {
             Color ink = new Color(.35f, .20f, .06f, 1f);
             offerTitleLayout.setText(hudFont, gnomeQuest.offerTitle(), ink, 0, Align.left, false);
@@ -1143,14 +1150,62 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         }
     }
 
+    private void setChoices(Reply... replies) {
+        choices.clear();
+        for (Reply reply : replies) {
+            choices.add(new Choice(reply, new Rectangle(), new GlyphLayout(hudFont, reply.text)));
+        }
+    }
+
+    private void gnomeChoices(boolean asked) {
+        Reply question = asked ? Reply.REPEAT : Reply.ASK;
+        if (questOfferVisible) setChoices(Reply.ACCEPT, question, Reply.LATER, Reply.DISMISS);
+        else setChoices(Reply.OK, question, Reply.DISMISS);
+    }
+
+    private Reply replyAt(Vector2 mouse) {
+        for (Choice choice : choices) if (choice.bounds.contains(mouse)) return choice.reply;
+        return null;
+    }
+
+    private void answer(Reply reply) {
+        switch (reply) {
+            case ACCEPT -> {
+                gnomeQuest.accept();
+                talkToGnome();
+                save(false);
+            }
+            case ASK -> {
+                setDialogueText(gnomeQuest.excuse());
+                gnomeChoices(true);
+                questMessageTime = 7f;
+            }
+            case REPEAT -> talkToGnome();
+            case OK -> questMessageTime = 0f;
+            case LATER -> showMessage("Гном-пиздабол: Да куда я денусь. Я ж у тебя в голове.", 5f, true);
+            case DISMISS -> showMessage("Гном-пиздабол: " + gnomeQuest.comeback(), 5f, true);
+            case SORRY, RETORT -> {
+                String line = reply == Reply.SORRY ? "Да ничего. В следующий раз в соседний люк звоните."
+                    : "Да я уже тут! Ты крышку-то за собой закрой!";
+                showMessage("Мужик из люка: " + line, 5f, false);
+                messageAtManhole = true;
+            }
+        }
+    }
+
+    private void setDialogueText(String text) {
+        messageLayout.setText(hudFont, text, new Color(.35f, .20f, .06f, 1f),
+            viewport.getWorldWidth() - 250f, Align.left, true);
+    }
+
     private void showMessage(String text, float duration, boolean atGnome) {
+        choices.clear();
         questOfferVisible = false;
         int separator = text.indexOf(':');
         String speaker = separator < 0 ? "" : text.substring(0, separator);
         String dialogue = separator < 0 ? text : text.substring(separator + 1).trim();
         speakerLayout.setText(hudFont, speaker, Color.WHITE, 0, Align.left, false);
-        messageLayout.setText(hudFont, dialogue, new Color(.35f, .20f, .06f, 1f),
-            viewport.getWorldWidth() - 250f, Align.left, true);
+        setDialogueText(dialogue);
         questMessageTime = duration;
         messageX = hero.x();
         messageY = hero.y();
@@ -1174,7 +1229,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         return questMessageTime > 0f && !(messageAtManhole && manhole.opening());
     }
 
-    private void drawQuestMessage(boolean overClose) {
+    private void drawQuestMessage(boolean overClose, Reply hoveredReply) {
         if (!dialogueVisible()) return;
         float width = viewport.getWorldWidth() - 120f;
         float height = questMessageHeight();
@@ -1185,8 +1240,6 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         float y = bottom + (messageAtManhole ? 230f : 25f);
         dialogueBounds.set(x, y, width, height + 26f);
         dialogueClose.set(x + width - 68f, y + height - 46f, 36f, 36f);
-        acceptButton.set(x + 50f, y + 14f, 160f, 36f);
-        declineButton.set(x + 225f, y + 14f, 160f, 36f);
         shapes.setProjectionMatrix(camera.combined);
         Gdx.gl.glEnable(GL20.GL_BLEND);
         Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
@@ -1202,10 +1255,12 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         shapes.setColor(.78f, .55f, .22f, 1f);
         shapes.rect(x + width / 2f - 150f, y + height - 12f, 6f, 38f);
         shapes.rect(x + width / 2f + 144f, y + height - 12f, 6f, 38f);
-        if (questOfferVisible) {
-            shapes.setColor(.30f, .20f, .12f, 1f);
-            shapes.rect(acceptButton.x, acceptButton.y, acceptButton.width, acceptButton.height);
-            shapes.rect(declineButton.x, declineButton.y, declineButton.width, declineButton.height);
+        float buttonX = x + 50f;
+        for (Choice choice : choices) {
+            float buttonWidth = Math.max(140f, choice.label.width + 32f);
+            choice.bounds.set(buttonX, y + 14f, buttonWidth, 38f);
+            drawButton(choice.bounds, choice.reply == hoveredReply);
+            buttonX += buttonWidth + 12f;
         }
         drawButton(dialogueClose, overClose);
         float cx = dialogueClose.x + dialogueClose.width / 2f;
@@ -1232,17 +1287,16 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             hudFont.draw(batch, messageLayout, x + 50f, y + height - 40f);
         }
         hudFont.draw(batch, speakerLayout, x + width / 2f - speakerLayout.width / 2f, y + height + 15f);
-        if (questOfferVisible) {
-            hudFont.draw(batch, acceptLayout, acceptButton.x + (acceptButton.width - acceptLayout.width) / 2f,
-                acceptButton.y + (acceptButton.height + acceptLayout.height) / 2f);
-            hudFont.draw(batch, declineLayout, declineButton.x + (declineButton.width - declineLayout.width) / 2f,
-                declineButton.y + (declineButton.height + declineLayout.height) / 2f);
+        for (Choice choice : choices) {
+            Rectangle b = choice.bounds;
+            hudFont.draw(batch, choice.label, b.x + (b.width - choice.label.width) / 2f,
+                b.y + (b.height + choice.label.height) / 2f);
         }
         batch.end();
     }
 
     private float questMessageHeight() {
-        return Math.max(110f, messageLayout.height + (questOfferVisible ? 175f : 50f));
+        return Math.max(110f, messageLayout.height + (questOfferVisible ? 175f : choices.isEmpty() ? 50f : 110f));
     }
 
     private boolean isSign(ZuevkaSectorMap.Occluder object) {
