@@ -367,6 +367,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     }
 
     @Override public void pause() {
+        if (firstDrink != null) firstDrink.stopTrain();
         if (stashVoice != null) stashVoice.stop();
         for (Sound step : footsteps) if (step != null) step.stop();
         if (house != null) house.silence();
@@ -384,6 +385,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
 
     @Override public void render() {
         float delta = Math.min(Gdx.graphics.getDeltaTime(), .05f);
+        firstDrink.updateTrain(questMessageTime > 0);
         stepCooldown = Math.max(0, stepCooldown - delta);
         if (inHall()) house.updateHall(place, hero.x(), hero.y(), delta);
         if (letterStage == 2) letterAnimation = Math.min(1f, letterAnimation + delta * 1.5f);
@@ -1072,6 +1074,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     }
 
     private void enterHouse() {
+        firstDrink.stopTrain();
         if (house == null) house = new House13();
         porch.set(hero.x(), hero.y());
         changePlace(Place.FIRST, house.entry);
