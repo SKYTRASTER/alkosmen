@@ -18,6 +18,7 @@ final class StairWalk {
     private final Vector2 start, end;
     private final int turn, total;
     private double elapsed;
+    private boolean returning;
     private float step;
     private final Vector2 feet = new Vector2();
 
@@ -39,15 +40,21 @@ final class StairWalk {
     static boolean atEntrance(Rectangle door, float x, float y) {
         float margin = AlkosmenPlayer.BODY_WIDTH / 2;
         return x >= door.x + margin && x <= door.x + door.width - margin
-            && y >= door.y - 44 && y <= door.y;
+            // Обе точки выхода должны попадать в зону повторного входа.
+            && y >= door.y - 52 && y <= door.y;
+    }
+
+    // Направление задаётся относительно видимой площадки, а не номера этажа.
+    void headToLanding(boolean towardLanding) {
+        returning = towardLanding != pastTurn();
     }
 
     void advance(float delta) {
-        elapsed += delta;
-        step = Math.min(total, (float) (elapsed / STEP_SECONDS));
+        elapsed = Math.clamp(elapsed + (returning ? -delta : delta), 0, total * STEP_SECONDS);
+        step = (float) (elapsed / STEP_SECONDS);
         int[] levels = levels(floor());
-        Vector2 landing = arriving() ? end : start;
-        float depth = arriving() ? total - step : step;
+        Vector2 landing = pastTurn() ? end : start;
+        float depth = pastTurn() ? total - step : step;
         int i = Math.min((int) depth, levels.length);
         float t = depth - i;
         // Немного замедляем перенос веса при постановке стопы, без остановки на ступени.
@@ -68,15 +75,16 @@ final class StairWalk {
         return i == 1 ? (landingY + y) / 2 : y;
     }
 
-    Place floor() { return arriving() ? to : from; }
-    boolean arriving() { return step >= turn; }
-    boolean finished() { return step >= total; }
+    private boolean pastTurn() { return step >= turn; }
+    Place floor() { return pastTurn() ? to : from; }
+    boolean arriving() { return pastTurn() != returning; }
+    boolean finished() { return returning ? step <= 0 : step >= total; }
     float step() { return step; }
     Vector2 feet() { return feet; }
     float fade() { return Math.max(0, 1 - Math.abs(step - turn) / 2); }
 
     float height() {
-        float depth = arriving() ? (total - step) / (total - turn) : step / turn;
+        float depth = pastTurn() ? (total - step) / (total - turn) : step / turn;
         return MathUtils.lerp(HALL_HEIGHT, 104f, depth);
     }
 }

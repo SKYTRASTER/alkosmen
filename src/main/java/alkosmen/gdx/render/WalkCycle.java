@@ -70,8 +70,10 @@ public final class WalkCycle {
 
     /** One tread per heel strike, regardless of how far apart the treads look in perspective. */
     public void stairStep(float previous, float current) {
-        phase = (.25 + .5 * current) % 1;
-        footfall = (int) current > (int) previous;
+        // При развороте ноги по-прежнему идут вперёд, а номера ступеней убывают.
+        boolean reverse = current < previous;
+        phase = (.25 + .5 * (reverse ? 2 - current % 2 : current)) % 1;
+        footfall = reverse ? Math.ceil(current) < Math.ceil(previous) : (int) current > (int) previous;
         idleTime = 0;
         rested = false;
         moving = true;

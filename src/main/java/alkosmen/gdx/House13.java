@@ -24,7 +24,31 @@ import java.util.Locale;
 /** Оба этажа используют одну планировку. Позиции на карте задаются в Tiled. */
 final class House13 implements Disposable {
     enum Place { YARD, FIRST, SECOND, FLAT }
-    enum Door { LEFT, RIGHT, STAIRS, DOWN, YARD, RETURN }
+    enum Door {
+        ENTER, LEFT, RIGHT, STAIRS, DOWN, YARD, RETURN;
+
+        boolean available(Place place) {
+            return switch (this) {
+                case ENTER -> place == Place.YARD;
+                case YARD, STAIRS -> place == Place.FIRST;
+                case DOWN -> place == Place.SECOND;
+                case RETURN -> place == Place.FLAT;
+                case LEFT, RIGHT -> place == Place.FIRST || place == Place.SECOND;
+            };
+        }
+
+        String hint(Place place) {
+            return switch (this) {
+                case ENTER -> "E  Войти в дом №13";
+                case LEFT -> place == Place.FIRST ? "E  Квартира №1" : "E  Квартира №3";
+                case RIGHT -> place == Place.FIRST ? "E  Квартира №2" : "E  Квартира №4";
+                case STAIRS -> "E  На 2-й этаж";
+                case DOWN -> "E  На 1-й этаж";
+                case RETURN -> "E  В подъезд";
+                case YARD -> "E  Во двор";
+            };
+        }
+    }
     enum DoorSound { HALL_OPEN, HALL_CLOSE, FLAT_OPEN, FLAT_CLOSE, DOOR_LOCKED }
     private final EnumMap<DoorSound, Sound> doorSounds = new EnumMap<>(DoorSound.class);
     private Sound lastDoor;
@@ -112,14 +136,39 @@ final class House13 implements Disposable {
     }
 
     Door at(Place place, Vector2 mouse) {
+        // На краях рисунка области ступеней и дверей квартир частично пересекаются.
+        if (place == Place.FIRST && doors.get(Door.STAIRS).contains(mouse)) return Door.STAIRS;
+        if (place == Place.SECOND && doors.get(Door.DOWN).contains(mouse)) return Door.DOWN;
         for (var link : doors.entrySet()) {
             Door door = link.getKey();
-            if ((door == Door.RETURN) != (place == Place.FLAT)) continue;
-            if ((door == Door.YARD || door == Door.STAIRS) && place != Place.FIRST) continue;
-            if (door == Door.DOWN && place != Place.SECOND) continue;
-            if (link.getValue().contains(mouse)) return door;
+            if (door.available(place) && link.getValue().contains(mouse)) return door;
         }
         return null;
+    }
+
+    Door nearby(Place place, float x, float y) {
+        return nearby(doors, place, x, y);
+    }
+
+    static Door nearby(EnumMap<Door, Rectangle> doors, Place place, float x, float y) {
+        Door nearest = null;
+        float best = 52 * 52;
+        for (var link : doors.entrySet()) {
+            Door door = link.getKey();
+            if (!door.available(place)) continue;
+            Rectangle bounds = link.getValue();
+            if (door == Door.STAIRS || door == Door.DOWN) {
+                if (StairWalk.atEntrance(bounds, x, y)) return door;
+                continue;
+            }
+            float distance = Vector2.dst2(x, y, MathUtils.clamp(x, bounds.x, bounds.x + bounds.width),
+                MathUtils.clamp(y, bounds.y, bounds.y + bounds.height));
+            if (distance < best) {
+                nearest = door;
+                best = distance;
+            }
+        }
+        return nearest;
     }
 
     Vector2 stairsStart(Place place) {

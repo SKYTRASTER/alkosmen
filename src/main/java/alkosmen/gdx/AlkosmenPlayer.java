@@ -49,18 +49,18 @@ public final class AlkosmenPlayer implements Disposable {
      * @param blocked returns true when the proposed player collision body is blocked
      */
     public void update(float delta, Predicate<Rectangle> blocked) {
-        updateKeyboard(delta, blocked, true);
+        updateKeyboard(delta, blocked, true, true);
     }
 
     public void updateArrows(float delta, Predicate<Rectangle> blocked) {
-        updateKeyboard(delta, blocked, false);
+        updateArrows(delta, blocked, true);
     }
 
-    void idle(float delta) {
-        animation.update(delta, 0f, visibleHeight);
+    void updateArrows(float delta, Predicate<Rectangle> blocked, boolean allowUp) {
+        updateKeyboard(delta, blocked, false, allowUp);
     }
 
-    private void updateKeyboard(float delta, Predicate<Rectangle> blocked, boolean wasd) {
+    private void updateKeyboard(float delta, Predicate<Rectangle> blocked, boolean wasd, boolean allowUp) {
         float moveX = 0f;
         float moveY = 0f;
 
@@ -70,7 +70,7 @@ public final class AlkosmenPlayer implements Disposable {
         if ((wasd && Gdx.input.isKeyPressed(Input.Keys.D)) || Gdx.input.isKeyPressed(Input.Keys.RIGHT)) {
             moveX += 1f;
         }
-        if ((wasd && Gdx.input.isKeyPressed(Input.Keys.W)) || Gdx.input.isKeyPressed(Input.Keys.UP)) {
+        if ((wasd && Gdx.input.isKeyPressed(Input.Keys.W)) || (allowUp && Gdx.input.isKeyPressed(Input.Keys.UP))) {
             moveY += 1f;
         }
         if ((wasd && Gdx.input.isKeyPressed(Input.Keys.S)) || Gdx.input.isKeyPressed(Input.Keys.DOWN)) {
@@ -93,7 +93,7 @@ public final class AlkosmenPlayer implements Disposable {
 
     private void move(float delta, Predicate<Rectangle> blocked, float moveX, float moveY, boolean diagonal) {
         if (moveX == 0f && moveY == 0f) {
-            idle(delta);
+            animation.update(delta, 0f, visibleHeight);
             return;
         }
 

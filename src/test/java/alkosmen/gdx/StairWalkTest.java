@@ -1,12 +1,14 @@
 package alkosmen.gdx;
 
 import alkosmen.gdx.House13.Place;
+import alkosmen.gdx.House13.Door;
 import alkosmen.gdx.render.WalkCycle;
 import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.XmlReader;
 import java.util.HashMap;
+import java.util.EnumMap;
 
 /** Проверка пути относительно реальных площадок Tiled без графического контекста. */
 final class StairWalkTest {
@@ -25,6 +27,20 @@ final class StairWalkTest {
         float y = walk.y + walk.height - 44;
         Vector2 left = new Vector2(zones.get("STAIRS").getCenter(new Vector2()).x, y);
         Vector2 right = new Vector2(zones.get("DOWN").getCenter(new Vector2()).x, y);
+        var doors = new EnumMap<Door, Rectangle>(Door.class);
+        for (Door door : Door.values()) {
+            if (zones.containsKey(door.name())) doors.put(door, zones.get(door.name()));
+        }
+        // Зоны у наружного края лестницы пересекаются с зонами дверей квартир.
+        assert House13.nearby(doors, Place.FIRST, left.x, left.y) == Door.STAIRS;
+        assert House13.nearby(doors, Place.SECOND, right.x, right.y) == Door.DOWN;
+        assert House13.nearby(doors, Place.FIRST, 908, 500) == Door.STAIRS;
+        assert House13.nearby(doors, Place.SECOND, 908, 500) == Door.LEFT;
+        assert House13.nearby(doors, Place.SECOND, 1095, 500) == Door.DOWN;
+        assert House13.nearby(doors, Place.FIRST, 1095, 500) == Door.RIGHT;
+        assert House13.nearby(doors, Place.FIRST, 1000, 205) == Door.YARD;
+        assert House13.nearby(doors, Place.SECOND, 1000, 205) == null;
+        assert House13.nearby(doors, Place.FIRST, 1000, 295) == null;
         for (var entrance : new Rectangle[] {zones.get("STAIRS"), zones.get("DOWN")}) {
             float x = entrance.getCenter(new Vector2()).x;
             assert StairWalk.atEntrance(entrance, x, y + 6);
@@ -34,8 +50,38 @@ final class StairWalkTest {
         for (int fps : new int[] {20, 30, 60, 144}) {
             traverse(hall, walk, Place.FIRST, left, right, fps);
             traverse(hall, walk, Place.SECOND, right, left, fps);
+            turnBack(hall, Place.FIRST, left, right, fps);
+            turnBack(hall, Place.SECOND, right, left, fps);
         }
         traverse(hall, walk, Place.FIRST, new Vector2(left.x + 30, 505), right, 60);
+    }
+
+    private static void turnBack(Rectangle hall, Place from, Vector2 start, Vector2 end, int fps) {
+        for (boolean afterTurn : new boolean[] {false, true}) {
+            var stairs = new StairWalk(hall, from, start, end);
+            float delta = 1f / fps;
+            int limit = fps * 7;
+            while (afterTurn && stairs.floor() == from && limit-- > 0) stairs.advance(delta);
+            for (int i = 0; i < fps; i++) stairs.advance(delta);
+            assert (stairs.floor() != from) == afterTurn;
+            Vector2 feet = stairs.feet().cpy();
+            stairs.headToLanding(!afterTurn);
+            assert stairs.feet().equals(feet) : "Turning moved the player";
+            var cycle = new WalkCycle(24, 6);
+            int contacts = 0;
+            limit = fps * 6;
+            while (!stairs.finished() && limit-- > 0) {
+                float previous = stairs.step();
+                stairs.advance(delta);
+                assert stairs.step() < previous;
+                cycle.stairStep(previous, stairs.step());
+                if (cycle.footfall()) contacts++;
+            }
+            assert contacts >= 4 && stairs.finished() && stairs.floor() == from
+                : "Failed return from " + from + " at " + fps + " FPS, step " + stairs.step();
+            assert stairs.feet().epsilonEquals(start, .001f);
+            assert stairs.fade() == 0 && stairs.height() == StairWalk.HALL_HEIGHT;
+        }
     }
 
     private static void traverse(Rectangle hall, Rectangle walk, Place from, Vector2 start, Vector2 end, int fps) {
