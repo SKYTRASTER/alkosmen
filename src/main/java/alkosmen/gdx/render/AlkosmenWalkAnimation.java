@@ -64,6 +64,7 @@ public final class AlkosmenWalkAnimation implements Disposable {
         cycle.update(delta, actualDistance, visibleHeight * STRIDE);
     }
 
+    public void stairStep(float previous, float current) { cycle.stairStep(previous, current); }
     public boolean moving() { return cycle.moving(); }
     public boolean footfall() { return cycle.footfall(); }
     public void reset() { cycle.reset(); }

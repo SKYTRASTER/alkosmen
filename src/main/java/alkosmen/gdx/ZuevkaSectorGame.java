@@ -86,8 +86,8 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private boolean apartmentPreview;
     private Place place = Place.YARD;
     private final Vector2 porch = new Vector2();
-    private boolean onStairs;
-    private boolean arriving;
+    private StairWalk stairs;
+    private boolean waitForUpRelease;
     private boolean gnomeSelected;
     private record Approach(float x, float y, float radius, Runnable action) {
         boolean reached(AlkosmenPlayer hero) {
@@ -222,7 +222,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         state.x = place == Place.YARD ? hero.x() : porch.x;
         state.y = place == Place.YARD ? hero.y() : porch.y;
         if (place != Place.YARD) {
-            Vector2 start = onStairs ? house.stairsStart(place) : null;
+            Vector2 start = stairs != null ? house.stairsStart(place) : null;
             state.indoorX = start == null ? hero.x() : start.x;
             state.indoorY = start == null ? hero.y() : start.y;
         }
@@ -381,7 +381,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
 
     private void footstep() {
         if (stepCooldown > 0) return;
-        stepCooldown = .27f;
+        stepCooldown = stairs == null ? .27f : .18f;
         lastStep = (lastStep + MathUtils.random(1, 2)) % 3;
         Sound step = footsteps[(place == Place.YARD ? 0 : 3) + lastStep];
         step.play(MathUtils.random(.25f, .33f), MathUtils.random(.94f, 1.05f), 0f);
@@ -395,7 +395,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         if (place != Place.YARD) house.update(place, hero.x(), hero.y(), delta, musicEnabled);
         if (letterStage == 2) letterAnimation = Math.min(1f, letterAnimation + delta * 1.5f);
         smokeTime += delta;
-        if (onStairs) {
+        if (stairs != null) {
             updateStairs(delta);
             return;
         }
@@ -479,7 +479,9 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         if (letterStage == 0 && Gdx.input.isKeyPressed(Input.Keys.D)) cameraOffsetX += panSpeed;
         if (letterStage == 0 && Gdx.input.isKeyPressed(Input.Keys.W)) cameraOffsetY += panSpeed;
         if (letterStage == 0 && Gdx.input.isKeyPressed(Input.Keys.S)) cameraOffsetY -= panSpeed;
-        boolean keyboard = Gdx.input.isKeyPressed(Input.Keys.UP) || Gdx.input.isKeyPressed(Input.Keys.DOWN)
+        boolean up = Gdx.input.isKeyPressed(Input.Keys.UP);
+        if (!up) waitForUpRelease = false;
+        boolean keyboard = (up && !waitForUpRelease) || Gdx.input.isKeyPressed(Input.Keys.DOWN)
             || Gdx.input.isKeyPressed(Input.Keys.LEFT) || Gdx.input.isKeyPressed(Input.Keys.RIGHT);
         boolean toggleBag = !apartmentPreview && (Gdx.input.isKeyJustPressed(Input.Keys.I) || (click && overBag));
         boolean toggleMap = !apartmentPreview && (Gdx.input.isKeyJustPressed(Input.Keys.M) || (click && overMap));
@@ -579,8 +581,15 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             hero.moveToward(delta, this::blocks, target.x, target.y);
             if (Vector2.dst2(hero.x(), hero.y(), target.x, target.y) < .01f) routeIndex++;
             else if (hero.x() == previousX && hero.y() == previousY && delta > 0f) route = List.of();
-        } else {
-            if (letterStage == 0) hero.updateArrows(delta, this::blocks);
+        } else if (letterStage == 0) {
+            if (waitForUpRelease && !keyboard) hero.idle(delta);
+            else hero.updateArrows(delta, this::blocks);
+            if (inHall() && keyboard && up && !waitForUpRelease
+                    && !Gdx.input.isKeyPressed(Input.Keys.DOWN)
+                    && hero.direction() == AlkosmenPlayer.Direction.UP
+                    && house.atStairs(place, hero.x(), hero.y())) {
+                useDoor(place == Place.FIRST ? Door.STAIRS : Door.DOWN);
+            }
         }
         if (!questOfferVisible) questMessageTime = Math.max(0f, questMessageTime - delta);
         if (questMessageTime > 0f && Vector2.dst2(hero.x(), hero.y(), messageX, messageY)
@@ -691,15 +700,16 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         batch.setShader(detailShader);
         batch.begin();
         if (place != Place.YARD) {
-            house.draw(batch, hudFont, place, onStairs, lampGlow, VIEW_WIDTH);
-            drawShadow(hero.x(), hero.y(), 54, 14, 0, 1f);
+            house.draw(batch, hudFont, place, stairs != null, lampGlow, VIEW_WIDTH);
+            float scale = stairs == null ? 1f : hero.visibleHeight() / StairWalk.HALL_HEIGHT;
+            drawShadow(hero.x(), hero.y(), 54 * scale, 14 * scale, 0, 1f);
             if (place == Place.FIRST) {
                 HallCat cat = house.cat;
                 drawShadow(cat.x() + 5, cat.y(), 48, 12, 0, 1f);
                 if (!cat.petting() && hero.y() > cat.y()) hero.render(batch);
                 cat.draw(batch);
                 if (!cat.petting() && hero.y() <= cat.y()) hero.render(batch);
-                if (hoveringCat && !cat.petting() && !onStairs) house.drawCatHint(batch, hudFont);
+                if (hoveringCat && !cat.petting() && stairs == null) house.drawCatHint(batch, hudFont);
             } else hero.render(batch);
             batch.end();
             batch.setProjectionMatrix(camera.combined);
@@ -1097,7 +1107,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         gnomeVoice.stop();
         binSounds.stop();
         hero.reset(spawn.x, spawn.y);
-        hero.setVisibleHeight(inHall() ? 133f : 90f);
+        hero.setVisibleHeight(inHall() ? StairWalk.HALL_HEIGHT : 90f);
         cursors.show(Kind.NORMAL);
         follow();
     }
@@ -1113,11 +1123,10 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
                 house.playDoor(DoorSound.FLAT_CLOSE);
             }
             case STAIRS, DOWN -> {
-                questMessageTime = 0;
-                arriving = false;
-                onStairs = true;
-                route = house.flight(place, false);
-                routeIndex = 0;
+                closeDialogue();
+                house.cat.stop();
+                hoveringCat = false;
+                stairs = house.climb(place, hero.x(), hero.y());
                 cursors.show(Kind.NORMAL);
             }
             case LEFT, RIGHT -> {
@@ -1136,39 +1145,26 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     }
 
     private void updateStairs(float delta) {
-        Vector2 target = route.get(routeIndex);
-        hero.moveToward(delta, feet -> false, target.x, target.y);
+        hero.walkStairs(stairs, delta);
+        place = stairs.floor();
         if (hero.footfall()) footstep();
-        if (target.dst2(hero.x(), hero.y()) < .01f && ++routeIndex == route.size()) {
-            if (!arriving) {
-                arriving = true;
-                Place next = place == Place.FIRST ? Place.SECOND : Place.FIRST;
-                List<Vector2> secondFlight = house.flight(next, true);
-                changePlace(next, secondFlight.getFirst());
-                route = secondFlight;
-                routeIndex = 1;
-            } else {
-                onStairs = false;
-                stopWalking();
-                save(false);
-            }
+        float opacity = stairs.fade();
+        if (stairs.finished()) {
+            stairs = null;
+            waitForUpRelease = Gdx.input.isKeyPressed(Input.Keys.UP);
+            save(false);
         }
         follow();
         drawWorld();
-        if (onStairs) {
-            // Смена ракурса за поворотом лестницы.
-            Vector2 turn = arriving ? route.getFirst() : route.getLast();
-            float opacity = 1 - Math.min(1, turn.dst(hero.x(), hero.y()) / 34f);
-            if (opacity > 0) {
-                shapes.setProjectionMatrix(camera.combined);
-                Gdx.gl.glEnable(GL20.GL_BLEND);
-                Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
-                shapes.begin(ShapeRenderer.ShapeType.Filled);
-                shapes.setColor(0, 0, 0, opacity);
-                shapes.rect(camera.position.x - VIEW_WIDTH / 2, camera.position.y - VIEW_HEIGHT / 2, VIEW_WIDTH, VIEW_HEIGHT);
-                shapes.end();
-                Gdx.gl.glDisable(GL20.GL_BLEND);
-            }
+        if (opacity > 0) {
+            shapes.setProjectionMatrix(camera.combined);
+            Gdx.gl.glEnable(GL20.GL_BLEND);
+            Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+            shapes.begin(ShapeRenderer.ShapeType.Filled);
+            shapes.setColor(0, 0, 0, opacity);
+            shapes.rect(camera.position.x - VIEW_WIDTH / 2, camera.position.y - VIEW_HEIGHT / 2, VIEW_WIDTH, VIEW_HEIGHT);
+            shapes.end();
+            Gdx.gl.glDisable(GL20.GL_BLEND);
         }
         drawQuestHud();
     }

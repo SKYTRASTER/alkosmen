@@ -68,6 +68,15 @@ public final class WalkCycle {
         }
     }
 
+    /** One tread per heel strike, regardless of how far apart the treads look in perspective. */
+    public void stairStep(float previous, float current) {
+        phase = (.25 + .5 * current) % 1;
+        footfall = (int) current > (int) previous;
+        idleTime = 0;
+        rested = false;
+        moving = true;
+    }
+
     private int supportFoot() { return (int) (phase * 2 + .5 + 1e-7) % 2; }
 
     public boolean footfall() { return footfall; }

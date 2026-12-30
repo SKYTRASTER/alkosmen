@@ -56,6 +56,10 @@ public final class AlkosmenPlayer implements Disposable {
         updateKeyboard(delta, blocked, false);
     }
 
+    void idle(float delta) {
+        animation.update(delta, 0f, visibleHeight);
+    }
+
     private void updateKeyboard(float delta, Predicate<Rectangle> blocked, boolean wasd) {
         float moveX = 0f;
         float moveY = 0f;
@@ -89,7 +93,7 @@ public final class AlkosmenPlayer implements Disposable {
 
     private void move(float delta, Predicate<Rectangle> blocked, float moveX, float moveY, boolean diagonal) {
         if (moveX == 0f && moveY == 0f) {
-            animation.update(delta, 0f, visibleHeight);
+            idle(delta);
             return;
         }
 
@@ -111,6 +115,17 @@ public final class AlkosmenPlayer implements Disposable {
             updateCollisionBody();
         }
         animation.update(delta, actualDistance, visibleHeight);
+    }
+
+    void walkStairs(StairWalk stairs, float delta) {
+        float previous = stairs.step();
+        stairs.advance(delta);
+        x = stairs.feet().x;
+        y = stairs.feet().y;
+        updateCollisionBody();
+        direction = stairs.arriving() ? Direction.DOWN : Direction.UP;
+        visibleHeight = stairs.height();
+        animation.stairStep(previous, stairs.step());
     }
 
     public CharacterRenderMetrics.Placement render(SpriteBatch batch) {

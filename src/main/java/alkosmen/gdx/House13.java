@@ -126,18 +126,13 @@ final class House13 implements Disposable {
         return approach(place == Place.FIRST ? Door.STAIRS : Door.DOWN);
     }
 
-    // Два ракурса одной лестницы. Маршрут спуска повторяет подъём в обратную сторону.
-    List<Vector2> flight(Place place, boolean arriving) {
-        Vector2 start = stairsStart(place);
-        ArrayList<Vector2> path = new ArrayList<>();
-        path.add(start);
-        if (place == Place.FIRST) {
-            path.add(new Vector2(start.x + 7, hall.y + .79f * hall.height));
-            path.add(new Vector2(hall.x + .50f * hall.width, hall.y + .81f * hall.height));
-        } else {
-            path.add(new Vector2(start.x, hall.y + .63f * hall.height));
-        }
-        return arriving ? path.reversed() : path;
+    boolean atStairs(Place place, float x, float y) {
+        return StairWalk.atEntrance(doors.get(place == Place.FIRST ? Door.STAIRS : Door.DOWN), x, y);
+    }
+
+    StairWalk climb(Place place, float x, float y) {
+        Place next = place == Place.FIRST ? Place.SECOND : Place.FIRST;
+        return new StairWalk(hall, place, new Vector2(x, y), stairsStart(next));
     }
 
     Vector2 approach(Door door) {
