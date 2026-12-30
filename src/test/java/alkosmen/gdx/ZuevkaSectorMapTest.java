@@ -13,6 +13,7 @@ import java.io.File;
 /** Tests authored geometry in image coordinates, without a graphics context. */
 public final class ZuevkaSectorMapTest {
     public static void main(String[] args) throws Exception {
+        StairWalkTest.check();
         FileHandle objects = new FileHandle("src/main/resources/" + ZuevkaSectorMap.BASE + "objects.json");
         checkTiledSector(new ZuevkaSectorMap(objects));
         // The original JSON layout includes the removed lamps, flowers and porch.

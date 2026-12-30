@@ -86,8 +86,8 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private boolean apartmentPreview;
     private Place place = Place.YARD;
     private final Vector2 porch = new Vector2();
-    private boolean onStairs;
-    private boolean arriving;
+    private StairWalk stairs;
+    private boolean waitForUpRelease;
     private boolean gnomeSelected;
     private record Approach(float x, float y, float radius, Runnable action) {
         boolean reached(AlkosmenPlayer hero) {
@@ -222,7 +222,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         state.x = place == Place.YARD ? hero.x() : porch.x;
         state.y = place == Place.YARD ? hero.y() : porch.y;
         if (place != Place.YARD) {
-            Vector2 start = onStairs ? house.stairsStart(place) : null;
+            Vector2 start = stairs != null ? house.stairsStart(place) : null;
             state.indoorX = start == null ? hero.x() : start.x;
             state.indoorY = start == null ? hero.y() : start.y;
         }
@@ -381,7 +381,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
 
     private void footstep() {
         if (stepCooldown > 0) return;
-        stepCooldown = .27f;
+        stepCooldown = stairs == null ? .27f : .18f;
         lastStep = (lastStep + MathUtils.random(1, 2)) % 3;
         Sound step = footsteps[(place == Place.YARD ? 0 : 3) + lastStep];
         step.play(MathUtils.random(.25f, .33f), MathUtils.random(.94f, 1.05f), 0f);
@@ -395,7 +395,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         if (place != Place.YARD) house.update(place, hero.x(), hero.y(), delta, musicEnabled);
         if (letterStage == 2) letterAnimation = Math.min(1f, letterAnimation + delta * 1.5f);
         smokeTime += delta;
-        if (onStairs) {
+        if (stairs != null) {
             updateStairs(delta);
             return;
         }
@@ -466,11 +466,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         if (letterStage == 0 && Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE) && questMessageTime > 0f) {
             closeDialogue();
         } else if (onMenu != null && buttonsVisible && (click && overMenu || Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE))) {
-            cursors.reset();
-            gnomeVoice.stop();
-            binSounds.stop();
-            pause();
-            onMenu.run();
+            openMenu();
             return;
         }
         if (letterStage == 0) rewardTime = Math.max(0f, rewardTime - delta);
@@ -479,10 +475,13 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         if (letterStage == 0 && Gdx.input.isKeyPressed(Input.Keys.D)) cameraOffsetX += panSpeed;
         if (letterStage == 0 && Gdx.input.isKeyPressed(Input.Keys.W)) cameraOffsetY += panSpeed;
         if (letterStage == 0 && Gdx.input.isKeyPressed(Input.Keys.S)) cameraOffsetY -= panSpeed;
-        boolean keyboard = Gdx.input.isKeyPressed(Input.Keys.UP) || Gdx.input.isKeyPressed(Input.Keys.DOWN)
+        boolean up = Gdx.input.isKeyPressed(Input.Keys.UP);
+        if (!up) waitForUpRelease = false;
+        boolean keyboard = (up && !waitForUpRelease) || Gdx.input.isKeyPressed(Input.Keys.DOWN)
             || Gdx.input.isKeyPressed(Input.Keys.LEFT) || Gdx.input.isKeyPressed(Input.Keys.RIGHT);
         boolean toggleBag = !apartmentPreview && (Gdx.input.isKeyJustPressed(Input.Keys.I) || (click && overBag));
         boolean toggleMap = !apartmentPreview && (Gdx.input.isKeyJustPressed(Input.Keys.M) || (click && overMap));
+        Door interact = Gdx.input.isKeyJustPressed(Input.Keys.E) ? nearbyDoor() : null;
         if (toggleBag || toggleMap) {
             if (questOfferVisible) closeDialogue();
             stopWalking();
@@ -516,6 +515,9 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             } else if (click && letterStage == 6) {
                 letterStage = 7;
             }
+        } else if (interact != null) {
+            keyboard = false;
+            requestDoor(interact);
         } else if (keyboard) {
             gnomeSelected = false;
             if (place == Place.FIRST) house.cat.stop();
@@ -538,8 +540,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
                     }));
                 }
             } else if (indoorDoor != null) {
-                Vector2 target = house.approach(indoorDoor);
-                walkTo(target.x, target.y, new Approach(target.x, target.y, 8, () -> useDoor(indoorDoor)));
+                requestDoor(indoorDoor);
             } else if (mouse.x >= 0 && mouse.x < house.width && mouse.y >= 0 && mouse.y < house.height) {
                 walkTo(mouse.x, mouse.y, null);
             }
@@ -556,12 +557,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
                 walkTo(stashX - (lying ? 24f : 0f), stashY - (lying ? 12f : 0f),
                     new Approach(stashX, stashY, STASH_RADIUS, () -> collectStash(targetBottle)));
             } else if (overDoor) {
-                var door = map.entrance;
-                walkTo(door.x(), door.y(), new Approach(door.x(), door.y(), door.radius(), () -> {
-                    enterHouse();
-                    house.playDoor(DoorSound.HALL_OPEN);
-                    train.pass();
-                }));
+                requestDoor(Door.ENTER);
             } else if (landmark != null) {
                 walkTo(landmark.x(), landmark.y(), new Approach(landmark.x(), landmark.y(), landmark.radius(),
                     () -> inspectLandmark(landmark.spot())));
@@ -579,8 +575,14 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             hero.moveToward(delta, this::blocks, target.x, target.y);
             if (Vector2.dst2(hero.x(), hero.y(), target.x, target.y) < .01f) routeIndex++;
             else if (hero.x() == previousX && hero.y() == previousY && delta > 0f) route = List.of();
-        } else {
-            if (letterStage == 0) hero.updateArrows(delta, this::blocks);
+        } else if (letterStage == 0 && interact == null) {
+            hero.updateArrows(delta, this::blocks, !waitForUpRelease);
+            if (inHall() && keyboard && up && !waitForUpRelease
+                    && !Gdx.input.isKeyPressed(Input.Keys.DOWN)
+                    && hero.direction() == AlkosmenPlayer.Direction.UP
+                    && house.atStairs(place, hero.x(), hero.y())) {
+                useDoor(place == Place.FIRST ? Door.STAIRS : Door.DOWN);
+            }
         }
         if (!questOfferVisible) questMessageTime = Math.max(0f, questMessageTime - delta);
         if (questMessageTime > 0f && Vector2.dst2(hero.x(), hero.y(), messageX, messageY)
@@ -691,15 +693,16 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         batch.setShader(detailShader);
         batch.begin();
         if (place != Place.YARD) {
-            house.draw(batch, hudFont, place, onStairs, lampGlow, VIEW_WIDTH);
-            drawShadow(hero.x(), hero.y(), 54, 14, 0, 1f);
+            house.draw(batch, hudFont, place, stairs != null, lampGlow, VIEW_WIDTH);
+            float scale = stairs == null ? 1f : hero.visibleHeight() / StairWalk.HALL_HEIGHT;
+            drawShadow(hero.x(), hero.y(), 54 * scale, 14 * scale, 0, 1f);
             if (place == Place.FIRST) {
                 HallCat cat = house.cat;
                 drawShadow(cat.x() + 5, cat.y(), 48, 12, 0, 1f);
                 if (!cat.petting() && hero.y() > cat.y()) hero.render(batch);
                 cat.draw(batch);
                 if (!cat.petting() && hero.y() <= cat.y()) hero.render(batch);
-                if (hoveringCat && !cat.petting() && !onStairs) house.drawCatHint(batch, hudFont);
+                if (hoveringCat && !cat.petting() && stairs == null) house.drawCatHint(batch, hudFont);
             } else hero.render(batch);
             batch.end();
             batch.setProjectionMatrix(camera.combined);
@@ -1078,6 +1081,43 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         route = List.of();
     }
 
+    private void openMenu() {
+        cursors.reset();
+        gnomeVoice.stop();
+        binSounds.stop();
+        pause();
+        onMenu.run();
+    }
+
+    private Door nearbyDoor() {
+        if (letterStage != 0 || questMessageTime > 0 || stairs != null) return null;
+        if (place == Place.YARD) {
+            return gnomeRevealed && map.entrance != null && map.entrance.inRange(hero.x(), hero.y())
+                ? Door.ENTER : null;
+        }
+        return house.nearby(place, hero.x(), hero.y());
+    }
+
+    private void requestDoor(Door door) {
+        if (nearbyDoor() == door) {
+            // Уже в зоне действия: отменяем старый маршрут и используем дверь на этом кадре.
+            walkTo(hero.x(), hero.y(), new Approach(hero.x(), hero.y(), 1, () -> useDoor(door)));
+            return;
+        }
+        if (door == Door.ENTER) {
+            var entrance = map.entrance;
+            walkTo(entrance.x(), entrance.y(),
+                new Approach(entrance.x(), entrance.y(), entrance.radius(), () -> useDoor(door)));
+            return;
+        }
+        Vector2 target = house.approach(door);
+        if (door == Door.STAIRS || door == Door.DOWN) {
+            // С края площадки не отступаем назад к стандартной точке подхода.
+            target.y = Math.max(target.y, hero.y());
+        }
+        walkTo(target.x, target.y, new Approach(target.x, target.y, 8, () -> useDoor(door)));
+    }
+
     private void enterHouse() {
         firstDrink.stopTrain();
         if (house == null) house = new House13();
@@ -1097,13 +1137,18 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         gnomeVoice.stop();
         binSounds.stop();
         hero.reset(spawn.x, spawn.y);
-        hero.setVisibleHeight(inHall() ? 133f : 90f);
+        hero.setVisibleHeight(inHall() ? StairWalk.HALL_HEIGHT : 90f);
         cursors.show(Kind.NORMAL);
         follow();
     }
 
     private void useDoor(Door door) {
         switch (door) {
+            case ENTER -> {
+                enterHouse();
+                house.playDoor(DoorSound.HALL_OPEN);
+                train.pass();
+            }
             case YARD -> {
                 changePlace(Place.YARD, porch);
                 house.playDoor(DoorSound.HALL_CLOSE);
@@ -1113,11 +1158,10 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
                 house.playDoor(DoorSound.FLAT_CLOSE);
             }
             case STAIRS, DOWN -> {
-                questMessageTime = 0;
-                arriving = false;
-                onStairs = true;
-                route = house.flight(place, false);
-                routeIndex = 0;
+                closeDialogue();
+                house.cat.stop();
+                hoveringCat = false;
+                stairs = house.climb(place, hero.x(), hero.y());
                 cursors.show(Kind.NORMAL);
             }
             case LEFT, RIGHT -> {
@@ -1136,39 +1180,32 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     }
 
     private void updateStairs(float delta) {
-        Vector2 target = route.get(routeIndex);
-        hero.moveToward(delta, feet -> false, target.x, target.y);
+        if (onMenu != null && Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
+            openMenu();
+            return;
+        }
+        if (Gdx.input.isKeyJustPressed(Input.Keys.DOWN)) stairs.headToLanding(true);
+        else if (Gdx.input.isKeyJustPressed(Input.Keys.UP)) stairs.headToLanding(false);
+        hero.walkStairs(stairs, delta);
+        place = stairs.floor();
         if (hero.footfall()) footstep();
-        if (target.dst2(hero.x(), hero.y()) < .01f && ++routeIndex == route.size()) {
-            if (!arriving) {
-                arriving = true;
-                Place next = place == Place.FIRST ? Place.SECOND : Place.FIRST;
-                List<Vector2> secondFlight = house.flight(next, true);
-                changePlace(next, secondFlight.getFirst());
-                route = secondFlight;
-                routeIndex = 1;
-            } else {
-                onStairs = false;
-                stopWalking();
-                save(false);
-            }
+        float opacity = stairs.fade();
+        if (stairs.finished()) {
+            stairs = null;
+            waitForUpRelease = Gdx.input.isKeyPressed(Input.Keys.UP);
+            save(false);
         }
         follow();
         drawWorld();
-        if (onStairs) {
-            // Смена ракурса за поворотом лестницы.
-            Vector2 turn = arriving ? route.getFirst() : route.getLast();
-            float opacity = 1 - Math.min(1, turn.dst(hero.x(), hero.y()) / 34f);
-            if (opacity > 0) {
-                shapes.setProjectionMatrix(camera.combined);
-                Gdx.gl.glEnable(GL20.GL_BLEND);
-                Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
-                shapes.begin(ShapeRenderer.ShapeType.Filled);
-                shapes.setColor(0, 0, 0, opacity);
-                shapes.rect(camera.position.x - VIEW_WIDTH / 2, camera.position.y - VIEW_HEIGHT / 2, VIEW_WIDTH, VIEW_HEIGHT);
-                shapes.end();
-                Gdx.gl.glDisable(GL20.GL_BLEND);
-            }
+        if (opacity > 0) {
+            shapes.setProjectionMatrix(camera.combined);
+            Gdx.gl.glEnable(GL20.GL_BLEND);
+            Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+            shapes.begin(ShapeRenderer.ShapeType.Filled);
+            shapes.setColor(0, 0, 0, opacity);
+            shapes.rect(camera.position.x - VIEW_WIDTH / 2, camera.position.y - VIEW_HEIGHT / 2, VIEW_WIDTH, VIEW_HEIGHT);
+            shapes.end();
+            Gdx.gl.glDisable(GL20.GL_BLEND);
         }
         drawQuestHud();
     }
@@ -1436,6 +1473,8 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         String objective = place != Place.YARD ? house.location(place, hero.x(), hero.y())
             : !gnomeRevealed ? "Подойди к дому №13"
             : rewardTime > 0f ? rewardText : gnomeQuest.objective();
+        Door door = nearbyDoor();
+        if (door != null) objective = objective.isEmpty() ? door.hint(place) : objective + "\n" + door.hint(place);
         if (objective.isEmpty()) return;
         if (!displayedObjective.equals(objective)) {
             displayedObjective = objective;

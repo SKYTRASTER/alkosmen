@@ -49,14 +49,18 @@ public final class AlkosmenPlayer implements Disposable {
      * @param blocked returns true when the proposed player collision body is blocked
      */
     public void update(float delta, Predicate<Rectangle> blocked) {
-        updateKeyboard(delta, blocked, true);
+        updateKeyboard(delta, blocked, true, true);
     }
 
     public void updateArrows(float delta, Predicate<Rectangle> blocked) {
-        updateKeyboard(delta, blocked, false);
+        updateArrows(delta, blocked, true);
     }
 
-    private void updateKeyboard(float delta, Predicate<Rectangle> blocked, boolean wasd) {
+    void updateArrows(float delta, Predicate<Rectangle> blocked, boolean allowUp) {
+        updateKeyboard(delta, blocked, false, allowUp);
+    }
+
+    private void updateKeyboard(float delta, Predicate<Rectangle> blocked, boolean wasd, boolean allowUp) {
         float moveX = 0f;
         float moveY = 0f;
 
@@ -66,7 +70,7 @@ public final class AlkosmenPlayer implements Disposable {
         if ((wasd && Gdx.input.isKeyPressed(Input.Keys.D)) || Gdx.input.isKeyPressed(Input.Keys.RIGHT)) {
             moveX += 1f;
         }
-        if ((wasd && Gdx.input.isKeyPressed(Input.Keys.W)) || Gdx.input.isKeyPressed(Input.Keys.UP)) {
+        if ((wasd && Gdx.input.isKeyPressed(Input.Keys.W)) || (allowUp && Gdx.input.isKeyPressed(Input.Keys.UP))) {
             moveY += 1f;
         }
         if ((wasd && Gdx.input.isKeyPressed(Input.Keys.S)) || Gdx.input.isKeyPressed(Input.Keys.DOWN)) {
@@ -111,6 +115,17 @@ public final class AlkosmenPlayer implements Disposable {
             updateCollisionBody();
         }
         animation.update(delta, actualDistance, visibleHeight);
+    }
+
+    void walkStairs(StairWalk stairs, float delta) {
+        float previous = stairs.step();
+        stairs.advance(delta);
+        x = stairs.feet().x;
+        y = stairs.feet().y;
+        updateCollisionBody();
+        direction = stairs.arriving() ? Direction.DOWN : Direction.UP;
+        visibleHeight = stairs.height();
+        animation.stairStep(previous, stairs.step());
     }
 
     public CharacterRenderMetrics.Placement render(SpriteBatch batch) {
