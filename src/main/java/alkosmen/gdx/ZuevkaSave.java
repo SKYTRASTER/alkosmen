@@ -24,6 +24,7 @@ final class ZuevkaSave {
         boolean gnomeRevealed, mapUnlocked;
         int rubles, bottles, empties;
         boolean houseKey;
+        HallQuest.Stage hallQuest = HallQuest.Stage.AVAILABLE;
         HashMap<String, ZuevkaBackpack.Find> bins;
         int completed, knocks, beats;
         boolean active, flagRaised;
@@ -51,7 +52,7 @@ final class ZuevkaSave {
         State state = json.fromJson(State.class, Files.readString(file));
         if (state == null || state.version != VERSION || state.bins == null || state.visited == null
                 || !Float.isFinite(state.x) || !Float.isFinite(state.y)
-                || state.place == null
+                || state.place == null || state.hallQuest == null
                 || !Float.isFinite(state.indoorX) || !Float.isFinite(state.indoorY)) {
             throw new IOException("Повреждённое или несовместимое сохранение Зуевки");
         }

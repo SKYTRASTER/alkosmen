@@ -30,7 +30,62 @@ public final class GnomeQuestTest {
         play(bins, true);
         play(List.of(bins.getFirst()), true);
         saveAndResume(bins);
+        hallQuest(bins);
         System.out.println("Gnome quests, backpack, rewards and sector interactions passed");
+    }
+
+    private static void hallQuest(List<ZuevkaSectorMap.Scenery> bins) throws IOException {
+        var dir = Files.createTempDirectory("house13-test-");
+        var file = dir.resolve("zuevka.json");
+        try {
+            var store = new ZuevkaSave(file);
+            // Сохранение до появления побочного задания.
+            Files.writeString(file, "{\"version\":1,\"bins\":{},\"visited\":[],\"rubles\":17}");
+            var state = store.read();
+            var hall = new HallQuest();
+            var bag = new ZuevkaBackpack(bins);
+            hall.restore(state);
+            bag.restore(state);
+            assert hall.stage() == HallQuest.Stage.AVAILABLE;
+            assert !hall.checkTag() : "Поглаживание до задания не должно засчитываться";
+            hall.neighbor(3, bag);
+            assert hall.stage() == HallQuest.Stage.AVAILABLE : "Задание взято без согласия";
+            hall.accept();
+            hall.neighbor(3, bag);
+            assert bag.rubles() == 17;
+            hall.snapshot(state);
+            store.write(state, true);
+            hall = new HallQuest();
+            hall.restore(store.read());
+            assert hall.stage() == HallQuest.Stage.SEARCHING;
+            assert hall.neighbor(4, bag).contains("Барсик");
+            assert hall.checkTag() && !hall.checkTag();
+            hall.neighbor(2, bag);
+            hall.neighbor(4, bag);
+            assert bag.rubles() == 17 : "Платит только Зоя Петровна";
+            hall.snapshot(state);
+            store.write(state, true);
+            hall = new HallQuest();
+            hall.restore(store.read());
+            assert hall.stage() == HallQuest.Stage.FOUND;
+            hall.neighbor(3, bag);
+            assert bag.rubles() == 67 && hall.objective().isEmpty();
+            hall.snapshot(state);
+            bag.snapshot(state);
+            store.write(state, true);
+            var loaded = new ZuevkaSave(file).read();
+            bag = new ZuevkaBackpack(bins);
+            hall = new HallQuest();
+            bag.restore(loaded);
+            hall.restore(loaded);
+            hall.accept();
+            assert !hall.checkTag();
+            hall.neighbor(3, bag);
+            assert hall.stage() == HallQuest.Stage.DONE && bag.rubles() == 67 : "Повторная выплата";
+        } finally {
+            Files.deleteIfExists(file);
+            Files.deleteIfExists(dir);
+        }
     }
 
     private static void saveAndResume(List<ZuevkaSectorMap.Scenery> bins) throws IOException {
