@@ -40,8 +40,8 @@ final class House13 implements Disposable {
         String hint(Place place) {
             return switch (this) {
                 case ENTER -> "E  Войти в дом №13";
-                case LEFT -> place == Place.FIRST ? "E  Квартира №1" : "E  Квартира №3";
-                case RIGHT -> place == Place.FIRST ? "E  Квартира №2" : "E  Квартира №4";
+                case LEFT -> place == Place.FIRST ? "E  Квартира №1" : "E  Постучать в №3";
+                case RIGHT -> place == Place.FIRST ? "E  Постучать в №2" : "E  Постучать в №4";
                 case STAIRS -> "E  На 2-й этаж";
                 case DOWN -> "E  На 1-й этаж";
                 case RETURN -> "E  В подъезд";
@@ -49,7 +49,7 @@ final class House13 implements Disposable {
             };
         }
     }
-    enum DoorSound { HALL_OPEN, HALL_CLOSE, FLAT_OPEN, FLAT_CLOSE, DOOR_LOCKED }
+    enum DoorSound { HALL_OPEN, HALL_CLOSE, FLAT_OPEN, FLAT_CLOSE, DOOR_LOCKED, DOOR_KNOCK }
     private final EnumMap<DoorSound, Sound> doorSounds = new EnumMap<>(DoorSound.class);
     private Sound lastDoor;
     private final EnumMap<Door, Rectangle> doors = new EnumMap<>(Door.class);
@@ -265,6 +265,7 @@ final class House13 implements Disposable {
             case FLAT_CLOSE -> .28f;
             case HALL_CLOSE -> .4f;
             case HALL_OPEN -> .55f;
+            case DOOR_KNOCK -> .65f;
             case FLAT_OPEN, DOOR_LOCKED -> .8f;
         });
     }
@@ -320,7 +321,8 @@ final class House13 implements Disposable {
         batch.setColor(Color.WHITE);
     }
 
-    void draw(SpriteBatch batch, BitmapFont font, Place place, boolean onStairs, Texture glow, float viewWidth) {
+    void draw(SpriteBatch batch, BitmapFont font, Place place, boolean onStairs, Texture glow, float viewWidth,
+              HallQuest.Stage quest) {
         batch.setColor(Color.WHITE);
         font.getData().setScale(.8f);
         if (place == Place.FLAT) {
@@ -329,7 +331,11 @@ final class House13 implements Disposable {
         } else {
             boolean first = place == Place.FIRST;
             drawLanding(batch, first, glow, viewWidth);
-            label(batch, font, Door.LEFT, first ? "№1" : "№3");
+            label(batch, font, Door.LEFT, first ? "№1" : switch (quest) {
+                case AVAILABLE -> "№3 !";
+                case FOUND -> "№3 ?";
+                default -> "№3";
+            });
             label(batch, font, Door.RIGHT, first ? "№2" : "№4");
             if (!onStairs) label(batch, font, first ? Door.STAIRS : Door.DOWN, first ? "На 2-й этаж" : "На 1-й этаж");
             if (first) label(batch, font, Door.YARD, "Во двор");
@@ -385,7 +391,7 @@ final class House13 implements Disposable {
         boolean number = door == Door.LEFT || door == Door.RIGHT;
         if (number) y += 52;
         if (door == Door.STAIRS || door == Door.DOWN) y = r.y + 40;
-        float half = number ? 22 : Math.min(r.width / 2, 65);
+        float half = number ? (text.length() > 2 ? 31 : 22) : Math.min(r.width / 2, 65);
         batch.setColor(.71f, .53f, .28f, 1);
         batch.draw(pixel, x - half, y - 16, half * 2, 32);
         batch.setColor(.18f, .11f, .07f, 1);

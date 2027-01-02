@@ -78,6 +78,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private float gnomeOpacity;
     private FirstDrinkScene firstDrink;
     private House13 house;
+    private final HallQuest hallQuest = new HallQuest();
     private boolean musicEnabled = true;
 
     void setMusicEnabled(boolean enabled) {
@@ -98,12 +99,14 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     private static final float BIN_RADIUS = 76f;
     private boolean messageAtGnome;
     private boolean messageAtManhole;
+    private boolean messageAtCat;
     private ManholeScene manhole;
     private boolean questOfferVisible;
     private final GlyphLayout messageLayout = new GlyphLayout();
     private final GlyphLayout speakerLayout = new GlyphLayout();
     private final GlyphLayout objectiveLayout = new GlyphLayout();
     private enum Reply {
+        FIND_CAT("E — Поищу"), CAT_LATER("В другой раз"),
         ACCEPT("Ладно, берусь"), ASK("А сам-то?"), REPEAT("Что делать?"), LATER("Давай позже"),
         DISMISS("Иди нахуй"), OK("Понял"), SORRY("Извините, ошибся номером"), RETORT("Сам иди нахуй!");
 
@@ -198,6 +201,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         // Ритм к этому моменту уже построен по всем бакам, включая обысканные.
         bag.restore(state);
         gnomeQuest.restore(state);
+        hallQuest.restore(state);
         mapUnlocked = state.mapUnlocked;
         gnomeRevealed = state.gnomeRevealed;
         gnomeOpacity = gnomeRevealed ? 1f : 0f;
@@ -230,6 +234,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         state.mapUnlocked = mapUnlocked;
         bag.snapshot(state);
         gnomeQuest.snapshot(state);
+        hallQuest.snapshot(state);
         try {
             saves.write(state, manual);
             if (saveFailed) saveNoticeTime = 2f;
@@ -454,6 +459,11 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         hoveringStash = overStash;
         Kind cursor = Kind.NORMAL;
         if (hoveringCat || hoveredItem != null || (letterStage > 0 && letterClose.contains(mouse))) cursor = Kind.INTERACT;
+        else if (place == Place.SECOND && indoorDoor == Door.LEFT) cursor = switch (hallQuest.stage()) {
+            case AVAILABLE -> Kind.QUEST_NEW;
+            case FOUND -> Kind.QUEST_TURNIN;
+            default -> Kind.DOOR;
+        };
         else if (overDoor || indoorDoor != null) cursor = Kind.DOOR;
         else if (overGnome && gnomeQuest.offersQuest()) cursor = Kind.QUEST_NEW;
         else if (overGnome && gnomeQuest.readyToReturn()) cursor = Kind.QUEST_TURNIN;
@@ -481,7 +491,8 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             || Gdx.input.isKeyPressed(Input.Keys.LEFT) || Gdx.input.isKeyPressed(Input.Keys.RIGHT);
         boolean toggleBag = !apartmentPreview && (Gdx.input.isKeyJustPressed(Input.Keys.I) || (click && overBag));
         boolean toggleMap = !apartmentPreview && (Gdx.input.isKeyJustPressed(Input.Keys.M) || (click && overMap));
-        Door interact = Gdx.input.isKeyJustPressed(Input.Keys.E) ? nearbyDoor() : null;
+        boolean use = Gdx.input.isKeyJustPressed(Input.Keys.E);
+        Door interact = use ? nearbyDoor() : null;
         if (toggleBag || toggleMap) {
             if (questOfferVisible) closeDialogue();
             stopWalking();
@@ -515,6 +526,11 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             } else if (click && letterStage == 6) {
                 letterStage = 7;
             }
+        } else if (use && questOfferVisible && !messageAtGnome) {
+            answer(Reply.FIND_CAT);
+        } else if (use && nearCat()) {
+            keyboard = false;
+            approachCat();
         } else if (interact != null) {
             keyboard = false;
             requestDoor(interact);
@@ -530,15 +546,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             }
         } else if (click && place != Place.YARD && free) {
             if (hoveringCat) {
-                HallCat cat = house.cat;
-                if (!cat.petting()) {
-                    cat.call();
-                    walkTo(cat.approachX(), cat.y(), new Approach(cat.approachX(), cat.y(), 1f, () -> {
-                        hero.faceRight();
-                        questMessageTime = 0;
-                        cat.pet();
-                    }));
-                }
+                approachCat();
             } else if (indoorDoor != null) {
                 requestDoor(indoorDoor);
             } else if (mouse.x >= 0 && mouse.x < house.width && mouse.y >= 0 && mouse.y < house.height) {
@@ -693,7 +701,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         batch.setShader(detailShader);
         batch.begin();
         if (place != Place.YARD) {
-            house.draw(batch, hudFont, place, stairs != null, lampGlow, VIEW_WIDTH);
+            house.draw(batch, hudFont, place, stairs != null, lampGlow, VIEW_WIDTH, hallQuest.stage());
             float scale = stairs == null ? 1f : hero.visibleHeight() / StairWalk.HALL_HEIGHT;
             drawShadow(hero.x(), hero.y(), 54 * scale, 14 * scale, 0, 1f);
             if (place == Place.FIRST) {
@@ -1089,6 +1097,27 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         onMenu.run();
     }
 
+    private boolean nearCat() {
+        return place == Place.FIRST && stairs == null && letterStage == 0 && questMessageTime <= 0
+            && !house.cat.petting() && hero.y() < house.cat.y() + 40
+            && Vector2.dst2(hero.x(), hero.y(), house.cat.x(), house.cat.y()) <= 66 * 66;
+    }
+
+    private void approachCat() {
+        HallCat cat = house.cat;
+        if (cat.petting()) return;
+        cat.call();
+        walkTo(cat.approachX(), cat.y(), new Approach(cat.approachX(), cat.y(), 1f, () -> {
+            hero.faceRight();
+            closeDialogue();
+            cat.pet();
+            if (hallQuest.checkTag()) {
+                showMessage("Алкосмен: Ага, на жетоне тройка. Барсик, тебя весь дом ищет, а ты тут на полставки сторожем.", 5f, false);
+                messageAtCat = true;
+            }
+        }));
+    }
+
     private Door nearbyDoor() {
         if (letterStage != 0 || questMessageTime > 0 || stairs != null) return null;
         if (place == Place.YARD) {
@@ -1166,8 +1195,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
             }
             case LEFT, RIGHT -> {
                 if (place != Place.FIRST || door != Door.LEFT) {
-                    house.playDoor(DoorSound.DOOR_LOCKED);
-                    showMessage("Алкосмен: Тут соседи. Закрыто.", 3f, false);
+                    knockOnDoor(place == Place.FIRST ? 2 : door == Door.LEFT ? 3 : 4);
                 } else if (!bag.hasHouseKey()) {
                     house.playDoor(DoorSound.DOOR_LOCKED);
                     showMessage("Алкосмен: Закрыто. Нужен ключ от квартиры.", 4f, false);
@@ -1176,6 +1204,22 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
                     house.playDoor(DoorSound.FLAT_OPEN);
                 }
             }
+        }
+    }
+
+    private void knockOnDoor(int flat) {
+        house.playDoor(DoorSound.DOOR_KNOCK);
+        HallQuest.Stage before = hallQuest.stage();
+        showMessage(hallQuest.neighbor(flat, bag), 6f, false);
+        if (flat == 3 && before == HallQuest.Stage.AVAILABLE) {
+            questOfferVisible = true;
+            Color ink = new Color(.35f, .20f, .06f, 1f);
+            offerTitleLayout.setText(hudFont, "Усы, лапы, прописка", ink, 0, Align.left, false);
+            offerObjectiveLayout.setText(hudFont, "Найди Барсика. Награда — " + HallQuest.REWARD + " руб.", ink, 0, Align.left, false);
+            setChoices(Reply.FIND_CAT, Reply.CAT_LATER);
+        } else if (before == HallQuest.Stage.FOUND && hallQuest.stage() == HallQuest.Stage.DONE) {
+            rewardText = "Усы, лапы, прописка — выполнено!  +" + HallQuest.REWARD + " руб.";
+            rewardTime = 4f;
         }
     }
 
@@ -1269,6 +1313,12 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
 
     private void answer(Reply reply) {
         switch (reply) {
+            case FIND_CAT -> {
+                hallQuest.accept();
+                showMessage(hallQuest.neighbor(3, bag), 5f, false);
+                save(false);
+            }
+            case CAT_LATER -> closeDialogue();
             case ACCEPT -> {
                 gnomeQuest.accept();
                 talkToGnome();
@@ -1299,7 +1349,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     }
 
     private void closeDialogue() {
-        if (questOfferVisible) stashVoice.stop();
+        if (questOfferVisible && messageAtGnome) stashVoice.stop();
         choices.clear();
         questOfferVisible = false;
         questMessageTime = 0f;
@@ -1317,6 +1367,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         messageY = hero.y();
         messageAtGnome = atGnome;
         messageAtManhole = false;
+        messageAtCat = false;
     }
 
     private void drawGnomeSelection() {
@@ -1343,7 +1394,7 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
         float bottom = camera.position.y - viewport.getWorldHeight() / 2f;
         float x = left + 60f;
         // Люк у нижнего края карты. Оставляем его открытым для повторных кликов.
-        float y = bottom + (messageAtManhole ? 230f : 25f);
+        float y = bottom + (messageAtCat ? 315f : messageAtManhole ? 230f : 25f);
         dialogueBounds.set(x, y, width, height + 26f);
         dialogueClose.set(x + width - 68f, y + height - 46f, 36f, 36f);
         shapes.setProjectionMatrix(camera.combined);
@@ -1470,11 +1521,13 @@ public final class ZuevkaSectorGame extends ApplicationAdapter {
     }
 
     private void drawQuestHud() {
-        String objective = place != Place.YARD ? house.location(place, hero.x(), hero.y())
-            : !gnomeRevealed ? "Подойди к дому №13"
-            : rewardTime > 0f ? rewardText : gnomeQuest.objective();
+        String objective = rewardTime > 0f ? rewardText
+            : place != Place.YARD ? house.location(place, hero.x(), hero.y())
+            : !gnomeRevealed ? "Подойди к дому №13" : gnomeQuest.objective();
+        if (inHall() && !hallQuest.objective().isEmpty()) objective += "\n" + hallQuest.objective();
         Door door = nearbyDoor();
-        if (door != null) objective = objective.isEmpty() ? door.hint(place) : objective + "\n" + door.hint(place);
+        if (nearCat()) objective += "\nE  Погладить кота";
+        else if (door != null) objective = objective.isEmpty() ? door.hint(place) : objective + "\n" + door.hint(place);
         if (objective.isEmpty()) return;
         if (!displayedObjective.equals(objective)) {
             displayedObjective = objective;
